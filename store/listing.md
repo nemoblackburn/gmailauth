@@ -72,19 +72,45 @@ The screenshots show the extension's real UI (the actual `content.js`, `autofill
 
 ### Single purpose
 
-> fromGmail has one purpose: when a website emails you a sign-in verification code, it finds that code in your Gmail inbox and fills it into that website's code field.
+```
+fromGmail has one purpose: when a website emails you a sign-in verification code, it finds that code in your Gmail inbox and fills it into that website's code field.
+```
 
 ### Permission justifications
 
-| Permission | Justification |
-|---|---|
-| `identity` | Signs the user in to their Google account with OAuth 2.0 (`chrome.identity.getAuthToken`) to get a read-only Gmail token. The interactive sign-in only runs when the user clicks "Connect Gmail" in the popup. |
-| `storage` | Stores a "connected" flag so the popup and content script know whether Gmail is connected, and a list of the last 5 sites (hostname + time) where the user copied a code from the popup. No codes or email content are stored. Both are cleared on Disconnect. |
-| `activeTab` | Lets the popup read the current tab's address to show the code for that site, and, right after the user connects Gmail, start code detection on the tab they already had open. |
-| `scripting` | Used once, right after the user connects Gmail, to inject the extension's own bundled `content.js` and `autofill.css` into the active tab if it was opened before the extension was installed. No remote or dynamically generated code is injected. |
-| Host permission via content script `<all_urls>` | Verification-code fields can appear on any website the user signs in to, so the content script has to run on all sites to detect them and fill the code when the user clicks it. It only inspects form inputs and their labels and nearby text. It does not read or send page content anywhere. |
+These are the exact texts saved in the dashboard draft (Privacy tab), in the dashboard's order.
 
-(The extension declares no `host_permissions`. Gmail API and token-revocation requests work without them because Google's endpoints allow CORS.)
+**activeTab**
+
+```
+When the user clicks the fromGmail toolbar icon, activeTab gives the popup temporary access to the current tab. The popup reads that tab's address to look up the verification code for that site. Right after the user connects Gmail, it is also what lets the popup start code detection on a tab that was already open before installation (see the scripting justification). The content script's match pattern does not give the popup this access, so without activeTab the popup cannot tell which site the user is on.
+```
+
+**Host permission** (the dashboard asks for this because of the content script's `matches: ["<all_urls>"]`; `host_permissions` is empty)
+
+```
+The extension declares no host_permissions. This is the content script's <all_urls> match pattern. Verification-code fields appear on whatever website the user is signing in to, so the content script has to run on all sites to notice them. On each page it only looks at form inputs, their labels and nearby form text to decide whether a field is a code field. When one is present and Gmail is connected, it asks the extension for a code matching the current site's domain and shows it under the field. The code is filled in only when the user clicks it. Page content is not stored or sent anywhere.
+```
+
+**identity**
+
+```
+Used to sign the user in to their Google account with chrome.identity.getAuthToken and obtain a read-only Gmail (gmail.readonly) token. The interactive Google sign-in only opens when the user clicks "Connect Gmail" in the popup. Background code-lookups and connection checks request the token non-interactively. Disconnect revokes the token with Google and clears Chrome's cached tokens.
+```
+
+**scripting**
+
+```
+Used only right after the user clicks "Connect Gmail": if the active tab was opened before the extension was installed, it has no content script yet, so the popup injects the extension's own bundled content.js and autofill.css into that tab (chrome.scripting.executeScript / insertCSS with packaged files). No remote or dynamically generated code is ever injected.
+```
+
+**storage**
+
+```
+chrome.storage.local holds two things on the user's device: a "connected" flag, so the popup and content scripts know whether Gmail is connected, and a "Recent" list of up to 5 entries (website hostname and time) recorded when the user copies a code from the popup. Verification codes and email content are never stored. Both values are deleted when the user clicks Disconnect.
+```
+
+Why `activeTab` stays: a test loading the package in Chromium showed that, without a user gesture, an extension page can neither read the tab URL nor inject into the tab. The `<all_urls>` content-script match doesn't grant either. The popup relies on the access `activeTab` grants when the toolbar icon is clicked. (Gmail API and token-revocation requests need no host permission because Google's endpoints allow CORS.)
 
 ### Remote code
 
