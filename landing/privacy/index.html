@@ -127,36 +127,44 @@
 
   <main class="content">
     <h1>Privacy Policy</h1>
-    <p class="date">Effective date: March 15, 2026</p>
+    <p class="date">Effective date: December 23, 2026</p>
 
-    <p>fromGmail ("we", "our", "the extension") is a Chrome browser extension developed and operated by fromGmail. It reads verification codes from your Gmail inbox and auto-fills them on websites. Your privacy is fundamental to how we built this product.</p>
+    <p>fromGmail ("we", "our", "the extension") is a Chrome browser extension developed and operated by fromGmail. It finds the verification code a website has just emailed you in your Gmail inbox and fills it in on that website. Your privacy is fundamental to how we built this product.</p>
 
     <h2>Application identity</h2>
-    <p>fromGmail is a Chrome browser extension available at <a href="https://www.fromgmail.com">www.fromgmail.com</a>. Its sole purpose is to detect verification and authentication codes in your Gmail inbox and auto-fill them into website input fields.</p>
+    <p>fromGmail is a Chrome browser extension available at <a href="https://www.fromgmail.com">www.fromgmail.com</a>. Its single purpose is to find the verification code a website has just emailed you and fill it into that website's code field.</p>
 
     <h2>Google user data we access</h2>
-    <p>fromGmail requests the <strong>gmail.readonly</strong> OAuth scope from the Google Gmail API. This grants <strong>read-only access</strong> to your Gmail inbox. We use this access <strong>solely to identify incoming verification and authentication codes</strong> — numeric or alphanumeric codes commonly sent by websites for two-factor authentication, one-time passwords (OTP), or account verification.</p>
-    <p>The extension also uses <strong>active tab</strong> permission to detect code input fields on the website you are currently viewing and auto-fill them.</p>
+    <p>fromGmail requests the <strong>gmail.readonly</strong> OAuth scope from the Google Gmail API. This grants <strong>read-only access</strong> to your Gmail messages. We use this access <strong>solely to find the verification code for the website you are signing in to</strong> &mdash; the six-digit one-time codes websites email you for two-factor authentication, sign-in, or account verification.</p>
+    <p>When it looks for a code, the extension asks the Gmail API for messages received in the <strong>last 5 minutes</strong> (up to 10 messages) and reads each message's <strong>sender address, subject, received time, and plain-text body</strong>. It does this only after you have connected Gmail, and only while a verification-code field is on the page you are viewing or when you open the fromGmail popup.</p>
     <p>We do not request write, send, delete, or modify access to your Gmail account. We cannot alter your emails in any way.</p>
 
     <h2>How Google user data is processed</h2>
-    <p>When a verification code is detected in your Gmail inbox:</p>
     <ul>
-      <li>The code is extracted <strong>locally within your browser</strong> using the Gmail API.</li>
-      <li>It is held temporarily in browser memory only long enough to fill the input field on the active tab.</li>
-      <li>Once the code is entered or the tab is closed, it is discarded from memory.</li>
-      <li>No email content, metadata, sender information, or verification codes are ever written to disk, local storage, or any persistent storage mechanism.</li>
+      <li>Your browser talks <strong>directly to Google</strong> (the Gmail API) over HTTPS. Email data never passes through a fromGmail server &mdash; we do not have one.</li>
+      <li>The extension compares the sender and subject with the website you are on, and extracts the six-digit code from matching messages. All of this happens <strong>locally in your browser</strong>.</li>
+      <li>To avoid downloading the same message repeatedly, the extension keeps the parsed sender, subject, and code of recent messages <strong>in memory only</strong>, for at most 6 minutes. This memory is cleared when Chrome stops the extension's background worker, when you disconnect, or when you close the browser.</li>
+      <li>The code is filled into the page only when you click it (or copy it from the popup).</li>
+      <li><strong>Verification codes, email content, subjects and sender information are never written to disk</strong> or to extension storage.</li>
     </ul>
 
-    <h2>Data collection and storage</h2>
-    <p><strong>We do not collect, store, or persist any of your data.</strong> Specifically:</p>
+    <h2>Data stored on your device</h2>
+    <p>The extension keeps two small items in Chrome's local extension storage on your own device. Neither contains email content or verification codes, and neither is sent anywhere:</p>
     <ul>
-      <li>We do not store your email content, subjects, sender information, or any email metadata.</li>
-      <li>We do not store verification codes after they are used or discarded.</li>
-      <li>We do not transmit any data to external servers, backend services, or any remote endpoint.</li>
+      <li>A flag recording that you have connected Gmail, so the popup opens in the right state.</li>
+      <li>A "Recent" list of up to 5 entries, each holding the <strong>website address</strong> (for example, github.com) and the time at which you copied a code from the popup.</li>
+    </ul>
+    <p>Both are deleted when you click Disconnect in the popup or remove the extension. Your Google sign-in token is held by Chrome's built-in identity system, not by fromGmail.</p>
+
+    <h2>Website content</h2>
+    <p>To notice verification-code fields, the extension's content script runs on the pages you visit. It looks only at form inputs, their labels and nearby text to decide whether a field is a code field. It does not record, store, or transmit page content or your browsing history. The address of the current website is used locally to match it against incoming emails.</p>
+
+    <h2>Data collection</h2>
+    <p><strong>We do not collect any of your data.</strong> Specifically:</p>
+    <ul>
+      <li>We do not transmit email content, codes, website addresses, or anything else to fromGmail or any other server. The only network requests the extension makes are to Google's Gmail API and to Google's OAuth token-revocation endpoint when you disconnect.</li>
       <li>We do not use analytics, tracking pixels, cookies, or telemetry of any kind.</li>
-      <li>We do not have a backend server. The extension operates entirely within your browser.</li>
-      <li>No Google user data persists between browser sessions.</li>
+      <li>We do not have a backend server.</li>
     </ul>
 
     <h2>Third-party sharing and transfers</h2>
@@ -176,33 +184,35 @@
     <p>fromGmail's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy#additional_requirements_for_specific_api_scopes">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
     <p>In accordance with these requirements:</p>
     <ul>
-      <li>fromGmail only uses Google user data to provide the user-facing feature described in this policy: detecting verification codes and auto-filling them.</li>
+      <li>fromGmail only uses Google user data to provide the user-facing feature described in this policy: finding verification codes and filling them in.</li>
       <li>fromGmail does not use Google user data for any other purpose.</li>
       <li>fromGmail does not allow humans to read Google user data unless the user has given affirmative consent, it is necessary for security purposes, or it is required by law.</li>
       <li>fromGmail does not transfer Google user data to third parties, including for advertising, data brokering, or information reselling purposes.</li>
     </ul>
 
     <h2>Permissions requested</h2>
-    <p>The extension requests the minimum permissions necessary to function:</p>
+    <p>The extension requests only the permissions it needs:</p>
     <ul>
-      <li><strong>gmail.readonly</strong> (Google Gmail API) — read-only access to scan for verification code emails. This is a restricted scope.</li>
-      <li><strong>activeTab</strong> (Chrome Extension API) — to detect code input fields and auto-fill them on the currently active tab.</li>
-      <li><strong>identity</strong> (Chrome Extension API) — to authenticate with your Google account via OAuth 2.0.</li>
+      <li><strong>gmail.readonly</strong> (Google OAuth scope) &mdash; read-only access to find verification-code emails. This is a restricted scope.</li>
+      <li><strong>identity</strong> &mdash; to sign in to your Google account with OAuth 2.0 through Chrome.</li>
+      <li><strong>Content script on all websites</strong> &mdash; to detect verification-code fields on whichever site you are signing in to and fill the code when you choose it.</li>
+      <li><strong>activeTab</strong> and <strong>scripting</strong> &mdash; right after you connect Gmail, to start code detection on the tab you already had open.</li>
+      <li><strong>storage</strong> &mdash; for the connected flag and the "Recent" list described above.</li>
     </ul>
 
     <h2>Data retention</h2>
-    <p>Since we do not collect or store data, there is nothing to retain. No Google user data persists between browser sessions. Verification codes exist only in volatile browser memory for the duration of the auto-fill operation.</p>
+    <p>We hold no data, so there is nothing for us to retain. On your device, parsed email details live in memory for at most 6 minutes, and the connected flag and "Recent" list stay in local extension storage until you disconnect or remove the extension.</p>
 
     <h2>Data security</h2>
-    <p>All communication with the Gmail API occurs over encrypted HTTPS connections. Authentication is handled via Google's OAuth 2.0 flow. No credentials or tokens are stored outside of Chrome's built-in secure identity storage. Since no data is stored or transmitted to external servers, the attack surface for data exposure is minimized.</p>
+    <p>All communication with Google occurs over encrypted HTTPS connections. Authentication is handled by Google's OAuth 2.0 flow through Chrome's built-in identity system; fromGmail never sees your Google password. Because no data is sent to us, there is no fromGmail database that could be breached.</p>
 
     <h2>Your rights and controls</h2>
-    <p>You can revoke fromGmail's access to your Google account at any time by:</p>
+    <p>You can stop all access at any time by:</p>
     <ul>
+      <li>Clicking <strong>Connected &rarr; Disconnect</strong> in the fromGmail popup, which revokes the token with Google and clears local storage.</li>
       <li>Removing the extension from Chrome.</li>
       <li>Revoking access at <a href="https://myaccount.google.com/permissions">Google Account Permissions</a>.</li>
     </ul>
-    <p>Because we do not store any data, revoking access immediately and completely ends all data processing.</p>
 
     <h2>Children's privacy</h2>
     <p>fromGmail is not directed at children under 13. We do not knowingly collect personal information from children.</p>

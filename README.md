@@ -23,15 +23,30 @@ git clone https://github.com/nemoblackburn/gmailauth.git
 ## Privacy
 
 - Codes are read locally and never stored
-- Only reads emails when you're on a page with a code input
-- No data leaves your browser
+- Only reads emails from the last 5 minutes, and only while a code field is on screen (or the popup is open)
+- Your browser talks directly to Google; there is no fromGmail server
 - Requires `gmail.readonly` — never sends or modifies emails
+
+Full policy: [fromgmail.com/privacy](https://www.fromgmail.com/privacy)
+
+## Build & publish
+
+```
+npm test          # unit tests for the background worker
+npm run build     # validates and writes dist/fromgmail-<version>.zip for the Chrome Web Store
+npm run icons     # re-render icons/icon{16,32,48,128}.png from icons/icon.svg (needs Google Chrome)
+```
+
+Store listing copy, permission justifications and data-use answers: [`store/listing.md`](store/listing.md).
+Google OAuth production / verification checklist: [`store/OAUTH.md`](store/OAUTH.md).
 
 ## Structure
 
 ```
 chrome-auth-autofill/   # Chrome extension
 landing/                # Marketing site (fromgmail.com)
+store/                  # Web Store listing copy, OAuth checklist, screenshots
+tools/                  # build, validation, tests, icon rendering
 ```
 
 ## License

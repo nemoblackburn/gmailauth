@@ -1,0 +1,17 @@
+/* Bundled locally so the popup makes no third-party requests.
+   Inter and Space Grotesk are licensed under the SIL Open Font License 1.1
+   (see OFL-Inter.txt and OFL-SpaceGrotesk.txt). Latin subset, variable weight. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('Inter-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('SpaceGrotesk-latin.woff2') format('woff2');
+}

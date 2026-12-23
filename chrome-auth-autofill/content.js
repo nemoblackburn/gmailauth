@@ -1,7 +1,11 @@
 // Content script for detecting auth code fields and auto-filling
 
-console.log('🚀 Gmail Auth AutoFill extension loaded');
-console.log('   Domain:', window.location.hostname);
+// Set to true for verbose logging while developing. Off in store builds so the
+// extension doesn't write to the console of every page the user visits.
+const DEBUG = false;
+const log = DEBUG ? console.log.bind(console) : () => {};
+
+log('🚀 fromGmail content script loaded on', window.location.hostname);
 
 let currentDomain = window.location.hostname;
 let pageLoadTime = Date.now(); // Track when page loaded
@@ -10,9 +14,20 @@ let shadowObservers = new Map(); // Track observers for shadow roots
 let suppressAutofillUntil = 0;
 let activeRequestNonce = 0;
 let currentUrl = window.location.href;
-let authEnabled = true;
+// Off until the background worker confirms a Gmail connection (see init()).
+let authEnabled = false;
 
 const AUTOFILL_SUPPRESSION_MS = 15000;
+// Stop polling Gmail for a field after this long; codes older than 5 minutes
+// are ignored anyway, and this keeps idle tabs from using Gmail API quota.
+const MAX_POLL_MS = 5 * 60 * 1000;
+const pollTimedOutFields = new WeakSet();
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
 
 // Patterns to detect auth code input fields
 const AUTH_FIELD_PATTERNS = {
@@ -72,7 +87,7 @@ function suppressAutofill(reason, durationMs = AUTOFILL_SUPPRESSION_MS) {
   suppressAutofillUntil = Math.max(suppressAutofillUntil, Date.now() + durationMs);
   activeRequestNonce += 1;
   stopPolling();
-  console.log(`🚫 Suppressing autofill for ${Math.ceil(durationMs / 1000)}s (${reason})`);
+  log(`🚫 Suppressing autofill for ${Math.ceil(durationMs / 1000)}s (${reason})`);
 }
 
 function applyAuthState(authenticated) {
@@ -81,11 +96,11 @@ function applyAuthState(authenticated) {
   stopPolling();
 
   if (authEnabled) {
-    console.log('🔑 Auth state changed, re-scanning for auth fields...');
+    log('🔑 Auth state changed, re-scanning for auth fields...');
     suppressAutofillUntil = 0;
     setTimeout(attachListeners, 300);
   } else {
-    console.log('🔒 Auth disconnected, stopping autofill checks');
+    log('🔒 Auth disconnected, stopping autofill checks');
   }
 }
 
@@ -100,7 +115,7 @@ function isAuthCodeField(input) {
     // Look for siblings with similar pattern (6-digit code inputs)
     const siblings = findSiblingInputs(input).filter(i => i.maxLength === 1 || i.size === 1);
     if (siblings.length >= 4 && siblings.length <= 8) {
-      console.log('✓ Detected multi-digit input pattern:', siblings.length, 'fields');
+      log('✓ Detected multi-digit input pattern:', siblings.length, 'fields');
       return true;
     }
   }
@@ -110,7 +125,7 @@ function isAuthCodeField(input) {
   if (input.inputMode === 'numeric' && input.type === 'text') {
     const siblings = findSiblingInputs(input).filter(i => i.inputMode === 'numeric');
     if (siblings.length >= 4 && siblings.length <= 8) {
-      console.log('✓ Detected numeric inputMode pattern:', siblings.length, 'fields');
+      log('✓ Detected numeric inputMode pattern:', siblings.length, 'fields');
       return true;
     }
   }
@@ -145,7 +160,7 @@ function findAuthCodeFields() {
   const inputs = findAllInputs(document);
   const authFields = [];
 
-  console.log(`🔎 Scanning ${inputs.length} total inputs (including Shadow DOM)`);
+  log(`🔎 Scanning ${inputs.length} total inputs (including Shadow DOM)`);
 
   for (const input of inputs) {
     // Visibility check - for shadow DOM elements, offsetParent might be null
@@ -241,13 +256,13 @@ function showAutofillSuggestion(field, codeData) {
     </div>
     <div class="auth-suggestion-codes">
       ${codes.map(code => `
-        <button class="auth-code-button" data-code="${code}">
-          ${code}
+        <button class="auth-code-button" data-code="${escapeHtml(code)}">
+          ${escapeHtml(code)}
         </button>
       `).join('')}
     </div>
     <div class="auth-suggestion-info">
-      ${mostRecentCode.senderDomain}
+      ${escapeHtml(mostRecentCode.senderDomain || '')}
     </div>
   `;
 
@@ -308,7 +323,7 @@ function fillCode(field, code) {
         siblings[i].dispatchEvent(new Event('change', { bubbles: true }));
       }
       siblings[code.length - 1].focus();
-      console.log('✓ Filled code into multi-digit inputs');
+      log('✓ Filled code into multi-digit inputs');
       return;
     }
   }
@@ -374,8 +389,8 @@ function maybeHandleCompletedCode(field, source = 'field input') {
 async function onFieldFocus(field, { showLoading = false } = {}) {
   if (!authEnabled || isAutofillSuppressed()) return;
 
-  console.log('🎯 Auth field focused, checking for codes...');
-  console.log('   Current domain:', currentDomain);
+  log('🎯 Auth field focused, checking for codes...');
+  log('   Current domain:', currentDomain);
 
   // Check if extension context is still valid
   if (!chrome.runtime || !chrome.runtime.sendMessage) {
@@ -396,8 +411,8 @@ async function onFieldFocus(field, { showLoading = false } = {}) {
       afterTimestamp: Date.now() - 5 * 60 * 1000
     });
 
-    console.log('📬 Response from background:', response);
-    console.log('   domain sent:', currentDomain);
+    log('📬 Response from background:', response);
+    log('   domain sent:', currentDomain);
 
     // Re-check after async gap — code may have been filled while awaiting
     if (requestNonce !== activeRequestNonce || isAutofillSuppressed() || !field.isConnected) {
@@ -406,10 +421,10 @@ async function onFieldFocus(field, { showLoading = false } = {}) {
     }
 
     if (response && response.length > 0) {
-      console.log('✅ Showing autofill suggestion');
+      log('✅ Showing autofill suggestion');
       showAutofillSuggestion(field, response);
     } else {
-      console.log('❌ No codes found for this domain');
+      log('❌ No codes found for this domain');
     }
   } catch (error) {
     removeLoadingIndicator();
@@ -428,7 +443,7 @@ function stopPolling() {
   if (pollingInterval) {
     if (typeof pollingInterval === 'number') clearTimeout(pollingInterval);
     pollingInterval = null;
-    console.log('⏹️ Stopped code polling');
+    log('⏹️ Stopped code polling');
   }
   removeLoadingIndicator();
   removeAutofillSuggestion();
@@ -436,7 +451,7 @@ function stopPolling() {
 
 function onCodeFilled() {
   suppressAutofill('autofill code applied');
-  console.log('✅ Code filled, polling paused while auth completes');
+  log('✅ Code filled, polling paused while auth completes');
 }
 
 // Attach focus listeners to auth fields AND auto-check for codes
@@ -451,18 +466,25 @@ function attachListeners() {
   const authFields = findAuthCodeFields();
 
   if (authFields.length > 0) {
-    console.log(`🔍 Found ${authFields.length} auth code field(s)`);
+    log(`🔍 Found ${authFields.length} auth code field(s)`);
 
     // Start polling for codes when OTP fields are detected
     const firstField = authFields[0];
-    if (!pollingInterval) {
-      console.log('🚀 Starting code polling (back-to-back)...');
+    if (!pollingInterval && !pollTimedOutFields.has(firstField)) {
+      log('🚀 Starting code polling (back-to-back)...');
       // Use a sentinel value to indicate polling is active
       pollingInterval = true;
+      const pollStartedAt = Date.now();
       // Poll as fast as possible: fire next check immediately after previous completes
       (async function pollLoop() {
         if (!pollingInterval) return;
         if (!firstField.isConnected) { stopPolling(); return; }
+        if (Date.now() - pollStartedAt > MAX_POLL_MS) {
+          log('⏱️ Polling time limit reached; focus the field to re-check');
+          pollTimedOutFields.add(firstField);
+          stopPolling();
+          return;
+        }
         // Only check if suggestion not already shown
         if (!document.getElementById('gmail-auth-autofill-suggestion')) {
           await onFieldFocus(firstField, { showLoading: true });
@@ -503,8 +525,8 @@ function handleLocationChange() {
   activeRequestNonce += 1;
   stopPolling();
 
-  console.log('↪️ Navigation detected, resetting auth field scan');
-  console.log('   New URL:', currentUrl);
+  log('↪️ Navigation detected, resetting auth field scan');
+  log('   New URL:', currentUrl);
 
   setTimeout(() => {
     if (!isAutofillSuppressed()) {
@@ -542,7 +564,7 @@ function observeShadowRoot(shadowRoot) {
         mutation.addedNodes.forEach(node => {
           if (node.nodeType === 1) {
             if (node.matches?.('input') || node.querySelector?.('input')) {
-              console.log('🆕 New input(s) detected in Shadow DOM');
+              log('🆕 New input(s) detected in Shadow DOM');
               shouldCheck = true;
             }
             // Check for new shadow roots
@@ -563,7 +585,7 @@ function observeShadowRoot(shadowRoot) {
     subtree: true
   });
   shadowObservers.set(shadowRoot, observer);
-  console.log('👀 Shadow DOM observer attached');
+  log('👀 Shadow DOM observer attached');
 }
 
 // Find and observe all shadow roots
@@ -590,12 +612,12 @@ function startObserver() {
         mutation.addedNodes.forEach(node => {
           if (node.nodeType === 1) { // Element node
             if (node.matches?.('input') || node.querySelector?.('input')) {
-              console.log('🆕 New input(s) detected via mutation observer');
+              log('🆕 New input(s) detected via mutation observer');
               shouldCheck = true;
             }
             // Check for new shadow roots
             if (node.shadowRoot) {
-              console.log('🆕 New shadow root detected');
+              log('🆕 New shadow root detected');
               observeShadowRoot(node.shadowRoot);
               shouldCheck = true;
             }
@@ -622,7 +644,7 @@ function startObserver() {
       subtree: true
     });
     observerActive = true;
-    console.log('👀 Mutation observer started');
+    log('👀 Mutation observer started');
 
     // Also observe any existing shadow roots
     observeAllShadowRoots(document);
@@ -634,10 +656,19 @@ function startObserver() {
 
 // Initialize
 function init() {
-  console.log('🔧 Initializing auth code detector...');
+  log('🔧 Initializing auth code detector...');
   installNavigationObserver();
-  attachListeners();
   startObserver();
+
+  // Only start looking for codes once the user has connected Gmail.
+  try {
+    chrome.runtime.sendMessage({ action: 'checkAuth' }, (response) => {
+      if (chrome.runtime.lastError) return;
+      if (response?.authenticated) applyAuthState(true);
+    });
+  } catch {
+    // Extension context invalidated (extension reloaded); nothing to do.
+  }
 
   // Re-check periodically for dynamic content (SPAs)
   let checkCount = 0;
@@ -649,7 +680,7 @@ function init() {
 
     const allInputs = findAllInputs(document);
     if (allInputs.length > 0 && checkCount <= 5) {
-      console.log(`✓ Found ${allInputs.length} inputs (including Shadow DOM) on attempt ${checkCount}`);
+      log(`✓ Found ${allInputs.length} inputs (including Shadow DOM) on attempt ${checkCount}`);
     }
     attachListeners();
 
@@ -703,7 +734,7 @@ if (document.readyState === 'loading') {
 
 // Also try when page fully loaded
 window.addEventListener('load', () => {
-  console.log('📄 Page fully loaded, re-checking...');
+  log('📄 Page fully loaded, re-checking...');
   setTimeout(attachListeners, 500);
   setTimeout(attachListeners, 1500);
   setTimeout(attachListeners, 3000);

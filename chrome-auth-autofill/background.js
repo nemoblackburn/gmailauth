@@ -1,17 +1,23 @@
 // Gmail API service worker
 
+// Set to true for verbose logging while developing. Off in store builds so that
+// email subjects and sender domains are never written to the console.
+const DEBUG = false;
+const log = DEBUG ? console.log.bind(console) : () => {};
+
 const GMAIL_API_BASE = 'https://www.googleapis.com/gmail/v1';
 // Only match 6-digit numeric codes (standard OTP format)
 const CODE_PATTERNS = [
   /\b(\d{6})\b/g,                             // Exactly 6 digits
 ];
 
-// Get OAuth token
-async function getAuthToken() {
+// Get OAuth token. Only the popup's "Connect Gmail" button asks interactively;
+// background lookups never open a Google sign-in window on their own.
+async function getAuthToken(interactive = false) {
   return new Promise((resolve, reject) => {
-    chrome.identity.getAuthToken({ interactive: true }, (token) => {
-      if (chrome.runtime.lastError) {
-        reject(chrome.runtime.lastError);
+    chrome.identity.getAuthToken({ interactive }, (token) => {
+      if (chrome.runtime.lastError || !token) {
+        reject(chrome.runtime.lastError || new Error('Not authenticated'));
       } else {
         resolve(token);
       }
@@ -29,8 +35,7 @@ async function fetchRecentEmails(token) {
       `${GMAIL_API_BASE}/users/me/messages?q=${encodeURIComponent(query)}&maxResults=10`,
       {
         headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
+          'Authorization': `Bearer ${token}`
         }
       }
     );
@@ -47,6 +52,38 @@ async function fetchRecentEmails(token) {
   }
 }
 
+// In-memory cache of parsed messages, keyed by Gmail message ID, so repeated
+// polls don't re-download the same email. Entries expire after CACHE_TTL_MS and
+// the cache disappears whenever the service worker stops. Nothing is persisted.
+const CACHE_TTL_MS = 6 * 60 * 1000;
+const messageCache = new Map();
+
+function pruneMessageCache(now = Date.now()) {
+  for (const [id, entry] of messageCache) {
+    if (now - entry.cachedAt > CACHE_TTL_MS) messageCache.delete(id);
+  }
+}
+
+// Fetch a message once and keep only the fields the matcher needs.
+async function getParsedEmail(token, messageId) {
+  const cached = messageCache.get(messageId);
+  if (cached) return cached;
+
+  const emailData = await getEmailDetails(token, messageId);
+  if (!emailData) return null;
+
+  const parsed = {
+    codes: extractCodes(emailData),
+    senderDomain: getSenderDomain(emailData),
+    subject: getSubject(emailData),
+    bodyText: getPlainTextBody(emailData),
+    timestamp: parseInt(emailData.internalDate, 10),
+    cachedAt: Date.now()
+  };
+  messageCache.set(messageId, parsed);
+  return parsed;
+}
+
 // Get full email details
 async function getEmailDetails(token, messageId) {
   try {
@@ -54,8 +91,7 @@ async function getEmailDetails(token, messageId) {
       `${GMAIL_API_BASE}/users/me/messages/${messageId}?format=full`,
       {
         headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
+          'Authorization': `Bearer ${token}`
         }
       }
     );
@@ -109,7 +145,7 @@ function domainsMatch(emailDomain, currentDomain, emailSubject = '', emailBody =
   const baseCurrentDomain = getBaseDomain(currentDomain);
 
   if (baseEmailDomain === baseCurrentDomain) {
-    console.log(`✓ Exact domain match: ${baseEmailDomain}`);
+    log(`✓ Exact domain match: ${baseEmailDomain}`);
     return true;
   }
 
@@ -141,19 +177,19 @@ function domainsMatch(emailDomain, currentDomain, emailSubject = '', emailBody =
 
     for (const keyword of brandKeywords) {
       if (fullEmailText.includes(keyword)) {
-        console.log(`✓ Trusted service match: "${keyword}" found in email from ${emailDomain}`);
+        log(`✓ Trusted service match: "${keyword}" found in email from ${emailDomain}`);
         return true;
       }
     }
 
     // Also check if the full current domain appears in the email
     if (fullEmailText.includes(currentDomain.toLowerCase())) {
-      console.log(`✓ Full domain found in email: ${currentDomain}`);
+      log(`✓ Full domain found in email: ${currentDomain}`);
       return true;
     }
   }
 
-  console.log(`✗ No match: ${emailDomain} vs ${currentDomain}`);
+  log(`✗ No match: ${emailDomain} vs ${currentDomain}`);
   return false;
 }
 
@@ -216,7 +252,7 @@ function extractBrandKeywords(domain) {
   }
 
   const keywordsArray = Array.from(keywords);
-  console.log(`🔍 Brand keywords from "${domain}":`, keywordsArray);
+  log(`🔍 Brand keywords from "${domain}":`, keywordsArray);
   return keywordsArray;
 }
 
@@ -232,14 +268,12 @@ function decodeEmailBody(body) {
   }
 }
 
-// Extract verification codes from email
-function extractCodes(emailData) {
+function getSubject(emailData) {
+  return emailData.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '';
+}
+
+function getPlainTextBody(emailData) {
   let bodyText = '';
-
-  // Extract subject
-  const subject = emailData.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '';
-
-  // Extract body
   if (emailData.payload.body?.data) {
     bodyText = decodeEmailBody(emailData.payload.body.data);
   } else if (emailData.payload.parts) {
@@ -249,6 +283,13 @@ function extractCodes(emailData) {
       }
     }
   }
+  return bodyText;
+}
+
+// Extract verification codes from email
+function extractCodes(emailData) {
+  const subject = getSubject(emailData);
+  const bodyText = getPlainTextBody(emailData);
 
   const fullText = `${subject} ${bodyText}`;
   const codes = new Set();
@@ -290,62 +331,52 @@ function getSenderDomain(emailData) {
 // Find verification codes for a domain
 async function findCodesForDomain(currentDomain, afterTimestamp = 0) {
   try {
-    console.log(`\n🔍 Looking for codes for domain: ${currentDomain}`);
-    console.log(`   Only emails after: ${new Date(afterTimestamp).toLocaleTimeString()}`);
-    const token = await getAuthToken();
-    console.log('✓ Got auth token');
+    log(`\n🔍 Looking for codes for domain: ${currentDomain}`);
+    log(`   Only emails after: ${new Date(afterTimestamp).toLocaleTimeString()}`);
+    let token;
+    try {
+      token = await getAuthToken(false);
+    } catch {
+      log('Not connected to Gmail; skipping lookup');
+      return [];
+    }
+    log('✓ Got auth token');
 
     const recentMessages = await fetchRecentEmails(token);
-    console.log(`📬 Found ${recentMessages.length} recent emails (last 5 minutes)`);
+    log(`📬 Found ${recentMessages.length} recent emails (last 5 minutes)`);
+    pruneMessageCache();
 
     const results = [];
 
     for (const message of recentMessages) {
-      const emailData = await getEmailDetails(token, message.id);
-      if (!emailData) continue;
+      const email = await getParsedEmail(token, message.id);
+      if (!email) continue;
 
-      // Skip emails received before page load
-      const emailTime = parseInt(emailData.internalDate);
-      if (afterTimestamp && emailTime < afterTimestamp) {
-        console.log(`⏭️ Skipping old email (received ${new Date(emailTime).toLocaleTimeString()})`);
+      // Skip emails received before the requested window
+      if (afterTimestamp && email.timestamp < afterTimestamp) {
+        log(`⏭️ Skipping old email (received ${new Date(email.timestamp).toLocaleTimeString()})`);
         continue;
       }
 
-      const senderDomain = getSenderDomain(emailData);
-
-      // Extract subject and body for domain matching
-      const subject = emailData.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '';
-      let bodyText = '';
-      if (emailData.payload.body?.data) {
-        bodyText = decodeEmailBody(emailData.payload.body.data);
-      } else if (emailData.payload.parts) {
-        for (const part of emailData.payload.parts) {
-          if (part.mimeType === 'text/plain' && part.body?.data) {
-            bodyText += decodeEmailBody(part.body.data);
-          }
-        }
-      }
-
-      // Check domain match (now with email content)
-      console.log(`📧 Checking email from: ${senderDomain}`);
-      console.log(`   Subject: "${subject}"`);
+      const { senderDomain, subject, bodyText } = email;
+      log(`📧 Checking email from: ${senderDomain}`);
 
       if (domainsMatch(senderDomain, currentDomain, subject, bodyText)) {
-        const codes = extractCodes(emailData);
+        const codes = email.codes;
 
         if (codes.length > 0) {
-          console.log(`✅ Found ${codes.length} code(s):`, codes);
+          log(`✅ Found ${codes.length} code(s)`);
           results.push({
             codes,
             senderDomain,
             subject,
-            timestamp: parseInt(emailData.internalDate)
+            timestamp: email.timestamp
           });
         } else {
-          console.log(`⚠️ Domain matched but no codes found in email`);
+          log(`⚠️ Domain matched but no codes found in email`);
         }
       } else {
-        console.log(`❌ Domain match failed`);
+        log(`❌ Domain match failed`);
       }
     }
 
@@ -378,8 +409,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     chrome.identity.getAuthToken({ interactive: false }, (token) => {
       if (token) {
         // Revoke the token with Google so the consent screen shows again
-        fetch(`https://accounts.google.com/o/oauth2/revoke?token=${token}`)
+        fetch('https://oauth2.googleapis.com/revoke', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `token=${encodeURIComponent(token)}`
+        })
+          .catch(() => {})
           .finally(() => {
+            messageCache.clear();
             chrome.identity.removeCachedAuthToken({ token }, () => {
               chrome.identity.clearAllCachedAuthTokens(() => {
                 chrome.storage.local.remove(['authCached', 'recentFills']);
@@ -388,6 +425,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
           });
       } else {
+        messageCache.clear();
         chrome.identity.clearAllCachedAuthTokens(() => {
           chrome.storage.local.remove(['authCached', 'recentFills']);
           sendResponse({ disconnected: true });
@@ -399,10 +437,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   if (request.action === 'authenticate') {
     // Interactive — opens OAuth consent flow
-    console.log('🔑 authenticate: starting interactive OAuth flow');
-    getAuthToken()
+    log('🔑 authenticate: starting interactive OAuth flow');
+    getAuthToken(true)
       .then((token) => {
-        console.log('🔑 authenticate: got token', !!token);
+        log('🔑 authenticate: got token', !!token);
         sendResponse({ authenticated: true });
       })
       .catch((err) => {

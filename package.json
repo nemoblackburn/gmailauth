@@ -1,0 +1,15 @@
+{
+  "name": "fromgmail",
+  "private": true,
+  "description": "fromGmail Chrome extension: autofill verification codes from Gmail",
+  "license": "MIT",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "validate": "node tools/validate.mjs",
+    "test": "node --test tools/tests/*.test.mjs",
+    "icons": "tools/render-icons.sh"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

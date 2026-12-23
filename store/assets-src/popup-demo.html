@@ -1,0 +1,13 @@
+<!doctype html>
+<!-- Renders the real popup.html with mock-chrome.js injected first. -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:transparent}</style></head>
+<body><script>
+  (async () => {
+    const qs = location.search;
+    let html = await (await fetch('../../chrome-auth-autofill/popup.html')).text();
+    html = html.replace('<head>', '<head><base href="' + new URL('../../chrome-auth-autofill/', location.href) + '">')
+               .replace('<script src="popup.js">', '<script src="' + new URL('mock-chrome.js' + qs, location.href) + '"><\/script><script src="popup.js">');
+    // mock-chrome.js reads ?state from its own page URL, so pass it via history first.
+    document.open(); history.replaceState(null, '', location.pathname + qs); document.write(html); document.close();
+  })();
+</script></body></html>

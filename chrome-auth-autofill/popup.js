@@ -16,6 +16,20 @@ const recentList = document.getElementById('recentList');
 
 let currentCode = null;
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+// Drop any entries saved by older versions that included the code itself.
+chrome.storage.local.get('recentFills', (result) => {
+  const fills = result.recentFills || [];
+  if (fills.some(item => 'code' in item)) {
+    chrome.storage.local.set({ recentFills: fills.map(({ domain, timestamp }) => ({ domain, timestamp })) });
+  }
+});
+
 function showState(name) {
   stateConnect.classList.remove('active');
   stateCode.classList.remove('active');
@@ -38,7 +52,7 @@ function showState(name) {
 
 function renderCodeDigits(code) {
   codeDigits.innerHTML = code.split('').map(d =>
-    `<div class="code-digit">${d}</div>`
+    `<div class="code-digit">${escapeHtml(d)}</div>`
   ).join('');
 }
 
@@ -59,7 +73,7 @@ function renderRecent(history) {
   recentList.innerHTML = history.map(item => `
     <div class="recent-item">
       <div class="recent-item-left">
-        <span class="recent-item-name">${item.domain || 'Unknown'}</span>
+        <span class="recent-item-name">${escapeHtml(item.domain || 'Unknown')}</span>
         <span class="recent-item-time">${timeAgo(item.timestamp)}</span>
       </div>
       <div class="recent-item-done">
@@ -228,7 +242,8 @@ btnAutofill.addEventListener('click', async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const domain = tab?.url ? new URL(tab.url).hostname : 'Unknown';
 
-    history.unshift({ domain, code: currentCode.code, timestamp: Date.now() });
+    // Only the site and time are kept for the "recent" list; the code itself is never stored.
+    history.unshift({ domain, timestamp: Date.now() });
     if (history.length > 5) history.pop();
     await chrome.storage.local.set({ recentFills: history });
 
