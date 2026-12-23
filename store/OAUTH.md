@@ -4,21 +4,32 @@ The extension calls `chrome.identity.getAuthToken` with the OAuth client in
 `chrome-auth-autofill/manifest.json` and the scope
 `https://www.googleapis.com/auth/gmail.readonly`.
 
-## What we know
+## Current state (checked in the Cloud Console on 2026-12-23)
 
-| Item | State | How we know |
-|---|---|---|
-| Cloud project | `gmailauthcode` (number `18106671709`, "GmailAuthCode"), owned by the owner's Google account | `gcloud projects list`; the number matches the client ID prefix |
-| Gmail API | Enabled on that project | `gcloud services list --enabled` |
-| OAuth client | `18106671709-vhb3ugns8qe94bd21qjodnrc7o1ud5ua.apps.googleusercontent.com` | manifest |
-| Scope | `gmail.readonly`, which Google classes as **restricted** | Google's scope classification |
-| Client type and bound Item ID | **Unknown. Check in the Cloud Console.** | No public API for this |
-| Consent screen publishing status (Testing / In production) and verification status | **Unknown. Check in the Cloud Console.** | No public API for this |
-| Authorized domains, homepage and privacy-policy URLs on the consent screen | **Unknown. Check in the Cloud Console.** | |
-| Manifest `key` | None, so an unpacked build gets a path-derived ID that differs from the store ID | manifest |
-| Homepage / privacy / terms | `https://www.fromgmail.com`, `/privacy`, `/terms` all return 200 | curl |
+| Item | State |
+|---|---|
+| Account | `nehemiah.blackburn@gmail.com`: `roles/owner` on `gmailauthcode` and owner of the Web Store publisher "nemoblackburn.com" |
+| Cloud project | `gmailauthcode` (number `18106671709`). Gmail API enabled |
+| Store item | **`jnefhllmmkkiedjpmnccccdmepefnjil`**, created as a **Draft** (not submitted). [Dashboard](https://chrome.google.com/webstore/devconsole/3efe5a03-4a5a-416c-9b69-cb31432fd3fd/jnefhllmmkkiedjpmnccccdmepefnjil/edit) |
+| Manifest `key` | Added. An unpacked load of `chrome-auth-autofill/` gets ID `jnefhllmmkkiedjpmnccccdmepefnjil` (tested). `npm run build` strips it from the upload |
+| OAuth client used by the extension | **New:** "fromGmail (Chrome Web Store)", `18106671709-pbam1m9ospfhiqb8edupm09bcts4sk2g`, type Chrome Extension, Item ID `jnefhllmmkkiedjpmnccccdmepefnjil`. The manifest now uses it |
+| Old OAuth client | "fromGmail", `18106671709-vhb3ugns8qe94bd21qjodnrc7o1ud5ua`, Chrome Extension, Item ID `eicdgijbbhhagjnakmgnagjpnapbgolm` (not a store item; an earlier unpacked build). **Left untouched**, in case an existing dev install uses it. Delete it once nothing does |
+| Other client in the project | "Desktop client 1Shorts Hook Uploader" (Desktop). Belongs to the YouTube tool in `takewise/shorts-growth`, which requests `youtube.readonly` and `yt-analytics.readonly`. Untouched |
+| Publishing status | **In production**, User type External. It was already like this before any change |
+| User cap | **2 / 100** used (lifetime, cannot be reset) |
+| Data access | Now **only** `gmail.readonly` (restricted). `userinfo.email` was removed, since the extension never requests it |
+| Branding | App name "fromGmail", support email set, logo uploaded, homepage `https://fromgmail.com`, privacy `https://www.fromgmail.com/privacy`, terms `https://www.fromgmail.com/terms`, authorized domain `fromgmail.com` |
+| Verification Center | Branding: "You previously submitted this app for verification but it was not approved." Data access: same, plus "You need to verify and publish your branding before you can request for verification." The rejection reasons aren't shown in the console; Google emails them to the owner |
+
+### Verification blockers found in the console
+
+1. **The previous submission was rejected.** The reasons are in Google's email to the owner, and they have to be addressed first.
+2. **Another app shares the project.** The YouTube "Shorts Hook Uploader" client lives in `gmailauthcode`. Google requires the demo video to cover *every* OAuth client in the project, and its YouTube scopes aren't declared. Move that tool to its own Cloud project, or delete its client, before resubmitting. Owner decision; I didn't touch it.
+3. **The name contains "Gmail"** (see below). This is a plausible cause of the branding rejection.
 
 ## Why a public user can't sign in yet
+
+> Status as of 2026-12-23: condition 1 is now met (new client bound to the store ID), and condition 2 already was (In production). **Condition 3 (verification) is what's left.**
 
 `getAuthToken` only works when **all** of these hold:
 
@@ -65,12 +76,14 @@ the owner pays the lab's fee.
 | # | Step | Who | Needs login | Typical time |
 |---|---|---|---|---|
 | 1 | Merge this PR so the updated privacy policy deploys to fromgmail.com | Owner | GitHub | minutes |
-| 2 | Upload `dist/fromgmail-1.0.0.zip` to the CWS dashboard as a **draft** (don't submit yet). Note the **Item ID** and copy **Package → View public key** | Agent, once logged in | CWS dashboard | minutes |
-| 3 | Add `"key": "<public key>"` to `chrome-auth-autofill/manifest.json` so unpacked builds share the store ID. The build strips it from the upload | Agent | none | minutes |
-| 4 | In Cloud Console → Google Auth Platform → Clients: make sure the client in the manifest is type **Chrome extension** with **Item ID = store item ID**. If it's a different type or bound to another ID, create a new Chrome extension client and update `oauth2.client_id` | Agent, once logged in | Cloud Console | minutes |
-| 5 | Branding: app name, support email, logo, homepage `https://www.fromgmail.com`, privacy `https://www.fromgmail.com/privacy`, terms `https://www.fromgmail.com/terms`, authorized domain `fromgmail.com` | Agent, once logged in | Cloud Console | minutes |
+| 1b | Read Google's rejection email for the earlier verification attempt; move the YouTube client out of `gmailauthcode` | Owner | Gmail / Cloud Console | — |
+| 1c | Test sign-in end to end: in Google Chrome, chrome://extensions → Developer mode → Load unpacked → `chrome-auth-autofill/` (ID must read `jnefhllmmkkiedjpmnccccdmepefnjil`) → popup → Connect Gmail. The new client can take from 5 minutes to a few hours to start working. Expect the "unverified app" screen, and note that this uses one of the remaining 98 user-cap slots | Owner | Google Chrome | minutes |
+| 2 | ~~Upload as a draft, record the Item ID and public key~~ **Done**: `jnefhllmmkkiedjpmnccccdmepefnjil` | Agent | CWS dashboard | done |
+| 3 | ~~Add `key` to the manifest~~ **Done** | Agent | none | done |
+| 4 | ~~Chrome Extension client bound to the store ID~~ **Done**: new client `…pbam1m9o…`; manifest and draft package updated | Agent | Cloud Console | done |
+| 5 | Branding: already complete, no change made. May need a rename depending on the rejection email | Owner | Cloud Console | — |
 | 6 | Verify ownership of `fromgmail.com` in Google Search Console (DNS TXT record) | Owner, or agent with DNS access | Search Console + DNS | minutes to hours |
-| 7 | Data access: only `.../auth/gmail.readonly`. Audience: External, **Publish app** (Testing → In production) | Agent, once logged in | Cloud Console | minutes |
+| 7 | ~~Data access only `gmail.readonly`~~ **Done**. Audience was already In production | Agent | Cloud Console | done |
 | 8 | Record the demo video and upload it to YouTube as Unlisted (see below) | Owner | YouTube | about 1 hour |
 | 9 | **Submit for verification** with the answers below | **Owner** (this is a statement to Google) | Cloud Console | brand review 2–3 business days; restricted-scope review "can potentially take several weeks" (Google) |
 | 10 | If Google asks for a security assessment: complete CASA with an authorized lab | Owner | lab portal | weeks; fee paid to lab |
@@ -100,7 +113,7 @@ on the homepage.
 **Demo video script** (Google requires the OAuth consent screen to be shown in English with the client ID visible in the URL):
 
 1. Show chrome://extensions with fromGmail installed from the store (Item ID visible).
-2. Click the toolbar icon → **Connect Gmail**. Show the Google consent screen, expand the URL bar so the `client_id=18106671709-...` is visible, and grant `gmail.readonly`.
+2. Click the toolbar icon → **Connect Gmail**. Show the Google consent screen, expand the URL bar so the `client_id=18106671709-pbam1m9ospfhiqb8edupm09bcts4sk2g...` is visible, and grant `gmail.readonly`.
 3. Go to a site that emails a 6-digit code (e.g., GitHub sign-in with email verification). Trigger the email.
 4. Show the code arriving in Gmail and the fromGmail suggestion under the code field. Click it and the code fills in. Complete sign-in.
 5. Open the popup: show the latest code and "Copy code".
