@@ -82,7 +82,7 @@ the owner pays the lab's fee.
 | 3 | ~~Add `key` to the manifest~~ **Done** | Agent | none | done |
 | 4 | ~~Chrome Extension client bound to the store ID~~ **Done**: new client `…pbam1m9o…`; manifest and draft package updated | Agent | Cloud Console | done |
 | 5 | Branding: already complete, no change made. May need a rename depending on the rejection email | Owner | Cloud Console | — |
-| 6 | Verify ownership of `fromgmail.com` in Google Search Console (DNS TXT record) | Owner, or agent with DNS access | Search Console + DNS | minutes to hours |
+| 6 | ~~Verify `fromgmail.com` in Search Console~~ **Already verified** (Domain property, "Domain name provider" method; existing Cloudflare TXT `google-site-verification=Dr3On6o3…`). No DNS change made | — | — | done |
 | 7 | ~~Data access only `gmail.readonly`~~ **Done**. Audience was already In production | Agent | Cloud Console | done |
 | 8 | Record the demo video and upload it to YouTube as Unlisted (see below) | Owner | YouTube | about 1 hour |
 | 9 | **Submit for verification** with the answers below | **Owner** (this is a statement to Google) | Cloud Console | brand review 2–3 business days; restricted-scope review "can potentially take several weeks" (Google) |

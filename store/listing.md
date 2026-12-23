@@ -1,5 +1,7 @@
 # Chrome Web Store listing — fromGmail
 
+> **Status 2026-12-23:** the Store listing tab of draft `jnefhllmmkkiedjpmnccccdmepefnjil` has been filled in from this file and saved: description, category Tools, language English (US), icon, 4 screenshots, small promo tile, Official URL `fromgmail.com`, homepage and support URL `https://www.fromgmail.com`. The Privacy, Distribution and Test instructions tabs are **not** filled in; those are the owner's declarations.
+
 Everything to paste into the [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
 The data-use answers below come from reading the code (`chrome-auth-autofill/`) as of this commit.
 If the code changes, re-check them before resubmitting.
@@ -60,8 +62,9 @@ Privacy policy: https://www.fromgmail.com/privacy
 
 The screenshots show the extension's real UI (the actual `content.js`, `autofill.css` and `popup.html`) with demo data on a fictional "Northwind" sign-in page.
 
-**Official URL / Homepage URL:** `https://www.fromgmail.com`
-**Support URL:** `https://www.fromgmail.com` (or `mailto:privacy@fromgmail.com`; owner to confirm this inbox is monitored)
+**Official URL:** `fromgmail.com` (verified Search Console domain)
+**Homepage URL:** `https://www.fromgmail.com`
+**Support URL:** `https://www.fromgmail.com`
 
 ---
 
