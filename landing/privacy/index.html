@@ -139,7 +139,7 @@
     <p>The extension looks for a code only after you have connected Gmail, and only while a verification-code field is on the page you are viewing (in a visible tab) or when you open the fromGmail popup. Each check works in two steps:</p>
     <ol>
       <li>It lists your <strong>15 most recent messages</strong> and, for each one it has not already seen, reads only the <strong>sender address (From header), received time, and labels</strong>. No subject, preview or body is downloaded at this step.</li>
-      <li>Only for messages received in the <strong>last 5 minutes</strong> whose sender belongs to the website you are on (or to the same company, or is an email-delivery service that sends on behalf of websites), it downloads the message and reads its <strong>subject and text</strong> (the plain-text part and the HTML part converted to text) to find the code.</li>
+      <li>Only for messages received in the <strong>last 5 minutes</strong> whose sender belongs to the website you are on (or to the same company, to a sign-in service such as Dynamic or Privy that the page itself uses, or to an email-delivery service that sends on behalf of websites), it downloads the message and reads its <strong>subject and text</strong> (the plain-text part and the HTML part converted to text) to find the code.</li>
     </ol>
     <p>Messages you sent yourself are skipped. However many tabs are waiting for a code, the message list is requested from Google at most once every 2 seconds, and a page stops checking after 5 minutes.</p>
     <p>We do not request write, send, delete, or modify access to your Gmail account. We cannot alter your emails in any way.</p>
@@ -163,7 +163,7 @@
     <p>Both are deleted when you click Disconnect in the popup or remove the extension. Your Google sign-in token is held by Chrome's built-in identity system, not by fromGmail.</p>
 
     <h2>Website content</h2>
-    <p>To notice verification-code fields, the extension's content script runs on the pages you visit. It looks only at form inputs, their labels and nearby text to decide whether a field is a code field. It does not record, store, or transmit page content or your browsing history. The address of the current website is used locally to match it against incoming emails.</p>
+    <p>To notice verification-code fields, the extension's content script runs on the pages you visit. It looks only at form inputs, their labels and nearby text to decide whether a field is a code field, and at the addresses of the scripts the page loads to recognise sign-in services embedded in the page (such as Dynamic or Privy), whose emails come from the service rather than the website. Only the name of a recognised sign-in service is passed to the extension's background worker. It does not record, store, or transmit page content or your browsing history. The address of the current website is used locally to match it against incoming emails.</p>
 
     <h2>Data collection</h2>
     <p><strong>We do not collect any of your data.</strong> Specifically:</p>

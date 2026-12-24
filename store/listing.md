@@ -27,7 +27,7 @@ Upload: `npm run build` → `dist/fromgmail-<version>.zip`
 ```
 Stop switching tabs to find sign-in codes.
 
-When a website emails you a verification code, fromGmail finds it in your Gmail inbox and offers it right under the code field. Click it and the code is filled in, including split six-box code inputs.
+When a website emails you a verification code, fromGmail finds it in your Gmail inbox and offers it right under the code field. Click it and the code is filled in, including code inputs with one box per character.
 
 HOW IT WORKS
 1. Connect your Gmail once from the toolbar popup (read-only access).
@@ -39,12 +39,12 @@ You can also open the popup to see the latest code for the site you're on and co
 PRIVATE BY DESIGN
 • Read-only: fromGmail can't send, delete or change your email.
 • Narrow: it checks only while a code field is on screen or the popup is open. It reads just the sender of your newest messages, and opens only mail from the site you're on that arrived in the last 5 minutes.
-• Matched: codes are only offered on the site that sent them, another site of the same company (for example microsoft.com and live.com), or a site named in an email from a common sign-in email service.
+• Matched: codes are only offered on the site that sent them, another site of the same company (for example microsoft.com and live.com), or a site that uses a sign-in service (such as Dynamic or Privy) and is named in that service's email.
 • Local: your browser talks directly to Google. There is no fromGmail server, and codes and email content are never stored or sent anywhere.
 • No analytics, no tracking, no ads.
 • Disconnect any time from the popup. This revokes access with Google.
 
-Works with numeric codes of 4 to 8 digits, the most common format for email sign-in and two-factor codes. Codes made of letters are not supported yet.
+Works with number codes (4 to 8 digits) and letter or mixed codes (4 to 12 characters), as used for email sign-in and two-factor codes.
 
 Not working on a site? Open the popup and click "Not working? Show details" to see what fromGmail found.
 
@@ -91,7 +91,7 @@ When the user clicks the fromGmail toolbar icon, activeTab gives the popup tempo
 **Host permission** (the dashboard asks for this because of the content script's `matches: ["<all_urls>"]`; `host_permissions` is empty)
 
 ```
-The extension declares no host_permissions. This is the content script's <all_urls> match pattern. Verification-code fields appear on whatever website the user is signing in to, so the content script has to run on all sites to notice them. On each page it only looks at form inputs, their labels and nearby form text to decide whether a field is a code field. When one is present and Gmail is connected, it asks the extension for a code matching the current site's domain and shows it under the field. The code is filled in only when the user clicks it. Page content is not stored or sent anywhere.
+The extension declares no host_permissions. This is the content script's <all_urls> match pattern. Verification-code fields appear on whatever website the user is signing in to, so the content script has to run on all sites to notice them. On each page it only looks at form inputs, their labels and nearby form text to decide whether a field is a code field, and at the addresses of scripts the page loads to recognise embedded sign-in services (such as Dynamic or Privy) that email codes from their own domain; only the service's name is passed to the background worker. When one is present and Gmail is connected, it asks the extension for a code matching the current site's domain and shows it under the field. The code is filled in only when the user clicks it. Page content is not stored or sent anywhere.
 ```
 
 **identity**
@@ -122,9 +122,9 @@ Why `activeTab` stays: a test loading the package in Chromium showed that, witho
 
 | Data | Handled? | Details from the code |
 |---|---|---|
-| Personal communications (emails) | **Yes** | `background.js` lists the 15 newest message IDs and reads only the From header, received time and labels of each (`format=metadata`, `fields` restricted). For messages from the last 5 minutes whose sender can belong to the current site, it downloads the message and reads subject and text (plain and HTML-as-text) to find a 4–8 digit code. What it read is cached in service-worker memory for up to 6 minutes. A troubleshooting summary of the last 10 checks (site, sender domains, match results, code lengths; no codes or text) is kept in memory too. Nothing is written to disk or sent anywhere except the requests to Google. |
+| Personal communications (emails) | **Yes** | `background.js` lists the 15 newest message IDs and reads only the From header, received time and labels of each (`format=metadata`, `fields` restricted). For messages from the last 5 minutes whose sender can belong to the current site (same domain, same company, a sign-in service the page loads, or an email-delivery service), it downloads the message and reads subject and text (plain and HTML-as-text) to find a code (4–8 digits, or 4–12 letters/mixed). What it read is cached in service-worker memory for up to 6 minutes. A troubleshooting summary of the last 10 checks (site, sender domains, match results, code lengths; no codes or text) is kept in memory too. Nothing is written to disk or sent anywhere except the requests to Google. |
 | Authentication information | **Yes** | The extracted one-time codes are verification codes. They are shown to the user and filled into the page only when the user clicks. They are never stored. The Google OAuth token is managed by Chrome's identity API. |
-| Website content | Read locally, not collected | `content.js` looks at input attributes, labels and nearby form text on the current page to recognise code fields. Nothing is stored or transmitted. |
+| Website content | Read locally, not collected | `content.js` looks at input attributes, labels and nearby form text on the current page to recognise code fields, and at the hostnames of resources the page loads to recognise embedded sign-in services (only the service name, e.g. "dynamic", is passed to the background). Nothing is stored or transmitted. |
 | Web history | Stored locally only | The popup's "Recent" list keeps up to 5 hostnames with timestamps in `chrome.storage.local`. It never leaves the device and is cleared on Disconnect. |
 | PII, health, financial, location, user activity | No | Not accessed. |
 
