@@ -136,7 +136,7 @@ Why `activeTab` stays: a test loading the package in Chromium showed that, witho
 - I do not use or transfer user data to determine creditworthiness or for lending purposes
 
 **Privacy policy URL:** `https://www.fromgmail.com/privacy`
-(The updated policy in `landing/privacy/index.html` only goes live once this branch is merged and the landing site redeploys. Make sure it's live before submitting.)
+(Live at that URL since PR #7 deployed, effective December 23, 2026.)
 
 ---
 
@@ -148,19 +148,12 @@ Why `activeTab` stays: a test loading the package in Chromium showed that, witho
 
 ## Test instructions tab (for the reviewer)
 
-No test account is needed: any Google account with Gmail works. Text entered in the dashboard:
+The dashboard's "Additional instructions" box allows 500 characters. Username and password are left empty: no test account is needed. Exact text saved in the dashboard:
 
 ```
-fromGmail needs a Gmail account to sign in to. Any Google account works; no special test account is required.
-
-1. Click the fromGmail toolbar icon, then "Connect Gmail", and sign in with a Google account.
-   While Google's OAuth verification of the app is in progress, Google shows "Google hasn't verified this app". Click "Advanced", then "Go to fromGmail (unsafe)", then allow read-only Gmail access. The popup then shows "Connected".
-2. Open a site that emails a numeric sign-in code to that address. Two that work without an existing account or password:
-   - https://substack.com/sign-in : enter the Gmail address and press Enter.
-   - https://www.perplexity.ai : click "Sign In", enter the Gmail address and continue.
-3. Within about 15 seconds of the email arriving, a fromGmail box appears under the code field showing the code. Click it to fill the field. Nothing is filled until you click.
-4. You can also open the popup on that tab to see and copy the latest code.
-5. If no code appears, open the popup and click "Not working? Show details" to see what fromGmail checked (sender domains and match results; never codes or email text).
-
-The extension only reads Gmail; it never sends, deletes or changes mail, and it has no server.
+Any Google account with Gmail works; no test account needed.
+1. Click the toolbar icon, "Connect Gmail", sign in. While OAuth verification is pending, Google shows "hasn't verified this app": click Advanced, Go to fromGmail, allow read-only access.
+2. Go to substack.com/sign-in, enter that Gmail address, press Enter.
+3. Within ~15 s of the email arriving, a box under the code field shows the code. Click to fill.
+4. If nothing appears, popup > "Not working? Show details".
 ```
