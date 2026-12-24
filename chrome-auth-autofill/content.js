@@ -176,6 +176,26 @@ function findAuthCodeFields() {
   return authFields;
 }
 
+// How many characters the code field expects (e.g. 6 split boxes, or a single
+// input with maxlength=6). 0 when unknown. Helps pick the right number when an
+// email contains several.
+function expectedCodeLength(field) {
+  if (!field) return 0;
+  const isSplit = field.maxLength === 1 || field.size === 1 ||
+    (field.inputMode === 'numeric' && field.type === 'text' &&
+      findSiblingInputs(field).filter(i => i.inputMode === 'numeric').length >= 4);
+  if (isSplit) {
+    const boxes = findSiblingInputs(field).filter(i => i.maxLength === 1 || i.size === 1 || i.inputMode === 'numeric').length;
+    return boxes >= 4 && boxes <= 8 ? boxes : 0;
+  }
+  const len = field.maxLength;
+  if (len >= 4 && len <= 8) return len;
+  const hint = `${field.placeholder || ''} ${field.getAttribute('aria-label') || ''} ${field.labels?.[0]?.textContent || ''}`;
+  const words = { four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+  const m = hint.match(/\b(4|5|6|7|8|four|five|six|seven|eight)[- ]digit/i);
+  return m ? (Number(m[1]) || words[m[1].toLowerCase()]) : 0;
+}
+
 // Show loading indicator below the field
 function showLoadingIndicator(field) {
   if (document.getElementById('gmail-auth-autofill-loading')) return;
@@ -198,7 +218,7 @@ function showLoadingIndicator(field) {
         <path d="M14 23.5L56 46.5" stroke="#0F0F12" stroke-width="12" stroke-linecap="round"/>
         <path d="M14 46.5L56 23.5" stroke="#0F0F12" stroke-width="12" stroke-linecap="round"/>
       </svg>
-      <span class="auth-loading-text">Checking Gmail<span class="auth-loading-dots"></span></span>
+      <span class="auth-loading-text">Checking Gmail for a new code<span class="auth-loading-dots"></span></span>
     </div>
   `;
   document.body.appendChild(loader);
@@ -408,7 +428,8 @@ async function onFieldFocus(field, { showLoading = false } = {}) {
     const response = await chrome.runtime.sendMessage({
       action: 'findCodes',
       domain: currentDomain,
-      afterTimestamp: Date.now() - 5 * 60 * 1000
+      afterTimestamp: Date.now() - 5 * 60 * 1000,
+      expectedLength: expectedCodeLength(field)
     });
 
     log('📬 Response from background:', response);
@@ -488,10 +509,17 @@ function attachListeners() {
         // Only check if suggestion not already shown
         if (!document.getElementById('gmail-auth-autofill-suggestion')) {
           await onFieldFocus(firstField, { showLoading: true });
+          const waiting = Date.now() - pollStartedAt > 20000;
+          const label = document.querySelector('#gmail-auth-autofill-loading .auth-loading-text');
+          if (waiting && label && !label.dataset.waiting) {
+            label.dataset.waiting = '1';
+            label.firstChild.textContent = 'Waiting for the code email';
+          }
         }
         if (!pollingInterval) return;
-        // Tiny breathing room to avoid a truly tight loop, then go again
-        pollingInterval = setTimeout(pollLoop, 200);
+        // One Gmail check per second while the field is on screen. Each check is
+        // a single list call; already-seen messages come from the memory cache.
+        pollingInterval = setTimeout(pollLoop, 1000);
       })();
     }
   } else if (pollingInterval) {
@@ -535,22 +563,13 @@ function handleLocationChange() {
   }, 250);
 }
 
+// Single-page apps change the URL without reloading. A content script runs in
+// an isolated world, so wrapping history.pushState here would never see the
+// page's own calls; instead, compare the URL periodically and on popstate.
 function installNavigationObserver() {
-  const wrapHistoryMethod = (methodName) => {
-    const original = window.history[methodName];
-
-    window.history[methodName] = function (...args) {
-      const result = original.apply(this, args);
-      setTimeout(handleLocationChange, 0);
-      return result;
-    };
-  };
-
-  wrapHistoryMethod('pushState');
-  wrapHistoryMethod('replaceState');
-
   window.addEventListener('popstate', () => setTimeout(handleLocationChange, 0));
   window.addEventListener('hashchange', handleLocationChange);
+  setInterval(handleLocationChange, 1000);
 }
 
 // Observe a shadow root for changes

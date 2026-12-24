@@ -55,7 +55,7 @@ for (const rel of referenced) if (!existsSync(join(dir, rel))) fail(`referenced 
 
 // No remotely hosted code or third-party requests from extension pages/scripts
 const ALLOWED_REMOTE = [
-  'https://www.googleapis.com/gmail/v1',   // Gmail API (data, not code)
+  'https://gmail.googleapis.com/gmail/v1',   // Gmail API (data, not code)
   'https://oauth2.googleapis.com/revoke',  // token revocation on disconnect
   'http://www.w3.org/2000/svg',            // SVG namespace, not a request
 ];

@@ -1,107 +1,226 @@
-// Unit tests for chrome-auth-autofill/background.js, run in a VM with a mocked chrome API.
+// Unit tests for chrome-auth-autofill/background.js, run in a VM with a mocked
+// chrome API and a stubbed Gmail API serving hand-written fixtures.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { FIXTURES } from './fixtures/emails.mjs';
 
 const SRC = readFileSync(new URL('../../chrome-auth-autofill/background.js', import.meta.url), 'utf8');
-const b64url = (s) => Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
+const json = (v) => JSON.parse(JSON.stringify(v));
 
-function email({ id, from, subject, body, minutesAgo = 1 }) {
-  return {
-    id,
-    internalDate: String(Date.now() - minutesAgo * 60000),
-    payload: {
-      headers: [{ name: 'From', value: from }, { name: 'Subject', value: subject }],
-      body: { data: b64url(body) },
-    },
-  };
-}
-
-function load({ token = 'tok', messages = [] } = {}) {
-  const calls = { fetch: [], interactive: [], listener: null, removed: [] };
+export function load({ token = 'tok', messages = [], failFirst = null } = {}) {
+  const calls = { fetch: [], interactive: [], listener: null, removed: [], removedTokens: [] };
+  let tokenNow = token;
   const chrome = {
     runtime: { lastError: undefined, onMessage: { addListener: (fn) => { calls.listener = fn; } } },
     identity: {
-      getAuthToken: (opts, cb) => { calls.interactive.push(opts.interactive); cb(token); },
-      removeCachedAuthToken: (_o, cb) => cb(),
+      getAuthToken: (opts, cb) => { calls.interactive.push(opts.interactive); cb(tokenNow); },
+      removeCachedAuthToken: (o, cb) => { calls.removedTokens.push(o.token); tokenNow = 'fresh'; cb(); },
       clearAllCachedAuthTokens: (cb) => cb(),
     },
     storage: { local: { remove: (k) => calls.removed.push(k) } },
   };
   const byId = Object.fromEntries(messages.map(m => [m.id, m]));
+  let failures = failFirst ? failFirst.count : 0;
   const fetch = async (url, init = {}) => {
     calls.fetch.push({ url, init });
+    if (url.startsWith('https://oauth2.googleapis.com/')) return { ok: true, json: async () => ({}) };
+    assert.ok(url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/'), url);
+    if (failures > 0) { failures -= 1; return { ok: false, status: failFirst.status, json: async () => ({}) }; }
     const u = new URL(url);
     if (u.pathname.endsWith('/messages')) {
-      return { ok: true, json: async () => ({ messages: messages.map(m => ({ id: m.id })) }) };
+      return { ok: true, json: async () => ({ messages: messages.map(m => ({ id: m.id, threadId: m.id })) }) };
     }
     const id = u.pathname.split('/').pop();
     if (byId[id]) return { ok: true, json: async () => byId[id] };
-    return { ok: true, json: async () => ({}) };
+    return { ok: false, status: 404, json: async () => ({}) };
   };
-  const ctx = vm.createContext({ chrome, fetch, console, atob, URL, Date, Math, Promise, Set, Map, Array, Object, String, parseInt, encodeURIComponent });
+  const ctx = vm.createContext({ chrome, fetch, console, atob, URL, Date, Math, Promise, Set, Map, Array, Object, String, parseInt, encodeURIComponent, TextDecoder, Uint8Array, Error });
   vm.runInContext(SRC, ctx);
   return { ctx, calls };
 }
 
-test('extractCodes picks the 6-digit code and ignores other numbers', () => {
+const send = (calls, msg) => new Promise((resolve) => calls.listener(msg, {}, resolve));
+const lookup = async (site, fixtures, opts = {}) => {
+  const { ctx, calls } = load({ messages: fixtures.map(f => FIXTURES[f]()), ...opts });
+  const res = await send(calls, { action: 'findCodes', domain: site, afterTimestamp: Date.now() - 300000, expectedLength: opts.expectedLength || 0 });
+  return { res: json(res), ctx, calls };
+};
+const codesOf = (res) => res.map(r => r.codes[0]);
+
+// --- Code extraction -------------------------------------------------------
+
+test('extracts codes from typical sign-in emails and ignores other numbers', () => {
   const { ctx } = load();
-  const e = email({ id: 'a', from: 'x@github.com', subject: 'Your code', body: 'Use 482913 to sign in. Ref 12345, year 2026.' });
-  assert.deepEqual([...ctx.extractCodes(e)], ['482913']);
+  const cases = [
+    ['Your code', 'Use 482913 to sign in. Ref 12345, year 2026.', '482913'],
+    ['Sign in', 'Your verification code is 731 904.', '731904'],
+    ['Sign in', 'Order #448812 total $1299.00\nYour login code: 650213', '650213'],
+    ['Security', 'Call +1 800 555 0199 if this was not you. Code: 274011', '274011'],
+    ['Code', 'font-size: 16px; color: 333333; your code is 918273', '918273'],
+    ['Welcome to our 2026 plan', 'Visit https://example.test/a/882931 today', null],
+    ['Receipt', 'Total 482913', null],
+  ];
+  for (const [subject, body, expected] of cases) {
+    assert.equal(ctx.extractCode(subject, body), expected, `${subject} / ${body}`);
+  }
 });
 
-test('domainsMatch: same base domain matches, unrelated domain does not', () => {
+test('expected field length picks between candidates', () => {
   const { ctx } = load();
-  assert.equal(ctx.domainsMatch('noreply.github.com', 'github.com'), true);
-  assert.equal(ctx.domainsMatch('linkedin.com', 'github.com'), false);
+  const body = 'Your security code is 40718259. Backup code 512093.';
+  assert.equal(ctx.extractCode('Security code', body, 8), '40718259');
+  assert.equal(ctx.extractCode('Security code', body, 6), '512093');
 });
 
-test('domainsMatch: trusted auth sender matches only when the brand is mentioned', () => {
+test('reads HTML-only, nested multipart and UTF-8 messages', () => {
   const { ctx } = load();
-  assert.equal(ctx.domainsMatch('notifications.dynamicauth.com', 'app.usetapestry.dev', 'Your Tapestry code', ''), true);
-  assert.equal(ctx.domainsMatch('notifications.dynamicauth.com', 'app.usetapestry.dev', 'Your Other code', ''), false);
+  assert.deepEqual(json(ctx.extractCodes(FIXTURES.htmlOnly())), ['582916']);
+  assert.deepEqual(json(ctx.extractCodes(FIXTURES.nested())), ['306175']);
+  assert.match(ctx.getMessageText(FIXTURES.nested().payload), /one-time passcode/);
+  assert.deepEqual(json(ctx.extractCodes(FIXTURES.utf8())), ['284615']);
+  assert.match(ctx.getMessageText(FIXTURES.utf8().payload), /código/);
 });
 
-test('findCodesForDomain never asks for an interactive token', async () => {
-  const { ctx, calls } = load({ messages: [email({ id: 'm1', from: 'GitHub <noreply@github.com>', subject: 'Code', body: 'Code: 731904' })] });
-  const res = await ctx.findCodesForDomain('github.com', Date.now() - 300000);
-  assert.equal(res.length, 1);
-  assert.deepEqual([...res[0].codes], ['731904']);
+test('HTML text conversion drops styles and decodes entities', () => {
+  const { ctx } = load();
+  const text = ctx.htmlToText('<head><style>p{color:#333333}</style></head><p>Code&nbsp;is&#58; <b>1&#8203;2&#8203;3</b>&amp;</p>');
+  assert.equal(text.includes('333333'), false);
+  assert.match(text, /Code is: 123&/);
+  assert.match(ctx.htmlToText('<td><span>4</span><span>1</span><span>7</span></td><td>x</td>'), /^417\nx$/);
+});
+
+// --- Sender matching ----------------------------------------------------------
+
+test('matchReason: same site, same company, sending services, and rejections', () => {
+  const { ctx } = load();
+  const m = (from, site, subject = '', body = '') => ctx.matchReason(from, site, subject, body);
+  assert.equal(m('noreply.github.com', 'github.com'), 'same-domain');
+  assert.equal(m('tm.openai.com', 'chatgpt.com'), 'same-company');
+  assert.equal(m('tm.openai.com', 'auth.openai.com'), 'same-domain');
+  assert.equal(m('mail.anthropic.com', 'claude.ai'), 'same-company');
+  assert.equal(m('mail.examplebank.co.uk', 'online.examplebank.co.uk'), 'same-domain');
+  assert.equal(m('mail.otherbank.co.uk', 'online.examplebank.co.uk'), null);
+  assert.equal(m('mail.dynamicauth.com', 'app.usetapestry.dev', 'Your Tapestry code'), 'sending-service-names-brand');
+  assert.equal(m('mail.dynamicauth.com', 'app.usetapestry.dev', 'Your Other code'), null);
+  // Look-alike sites never receive a real company's codes.
+  assert.equal(m('tm.openai.com', 'openai.example'), null);
+  assert.equal(m('noreply.github.com', 'github.xyz'), null);
+  assert.equal(m('linkedin.com', 'github.com'), null);
+  // A personal mailbox is not Google.
+  assert.equal(m('gmail.com', 'accounts.google.com'), null);
+});
+
+// --- Full lookups through the message handler -----------------------------------
+
+test('OpenAI: code offered on chatgpt.com and auth.openai.com, not on look-alikes', async () => {
+  assert.deepEqual(codesOf((await lookup('chatgpt.com', ['openai'])).res), ['417382']);
+  assert.deepEqual(codesOf((await lookup('auth.openai.com', ['openai'])).res), ['417382']);
+  assert.deepEqual(codesOf((await lookup('openai-login.example', ['openai'])).res), []);
+});
+
+test('finds the right email among unrelated recent mail', async () => {
+  const all = ['newsletter', 'personal', 'espOther', 'sent', 'openai', 'htmlOnly', 'split', 'esp', 'nested', 'eight', 'utf8'];
+  const expect = {
+    'acme-example.com': ['582916'],
+    'shop-example.io': ['731904'],
+    'app.usetapestry.dev': ['662190'],
+    'online.examplebank.co.uk': ['306175'],
+    'cloud-example.dev': ['40718259'],
+    'tienda-example.es': ['284615'],
+    'accounts.google.com': [],
+    'unrelated.example': [],
+  };
+  for (const [site, codes] of Object.entries(expect)) {
+    assert.deepEqual(codesOf((await lookup(site, all)).res), codes, site);
+  }
+});
+
+test('lists recent messages without a search query and never asks interactively', async () => {
+  const { calls } = await lookup('chatgpt.com', ['openai']);
+  const list = calls.fetch.find(c => new URL(c.url).pathname.endsWith('/messages'));
+  assert.equal(new URL(list.url).searchParams.has('q'), false);
   assert.deepEqual(calls.interactive, [false]);
 });
 
-test('findCodesForDomain returns [] without network calls when not connected', async () => {
-  const { ctx, calls } = load({ token: null });
-  assert.deepEqual([...await ctx.findCodesForDomain('github.com')], []);
-  assert.equal(calls.fetch.length, 0);
-});
-
 test('messages are fetched once and served from cache on later polls', async () => {
-  const { ctx, calls } = load({ messages: [email({ id: 'm1', from: 'noreply@github.com', subject: 'x', body: '731904' })] });
-  await ctx.findCodesForDomain('github.com');
-  await ctx.findCodesForDomain('github.com');
-  const detailCalls = calls.fetch.filter(c => c.url.includes('/messages/m1'));
-  assert.equal(detailCalls.length, 1);
+  const { ctx, calls } = load({ messages: [FIXTURES.openai()] });
+  await ctx.findCodesForDomain('chatgpt.com');
+  await ctx.findCodesForDomain('chatgpt.com');
+  assert.equal(calls.fetch.filter(c => c.url.includes('/messages/openai1')).length, 1);
 });
 
-test('emails older than afterTimestamp are skipped', async () => {
-  const { ctx } = load({ messages: [email({ id: 'old', from: 'noreply@github.com', subject: 'x', body: '731904', minutesAgo: 4 })] });
-  assert.equal((await ctx.findCodesForDomain('github.com', Date.now() - 60000)).length, 0);
+test('emails older than the window and sent mail are skipped', async () => {
+  const old = FIXTURES.openai(); old.internalDate = String(Date.now() - 4 * 60000);
+  const { ctx } = load({ messages: [old, FIXTURES.sent()] });
+  assert.equal((await ctx.findCodesForDomain('chatgpt.com', Date.now() - 60000)).length, 0);
+  assert.equal((await ctx.findCodesForDomain('acme-example.com', Date.now() - 60000)).length, 0);
 });
 
-test('disconnect revokes the token via POST and clears stored state', async () => {
-  const { calls } = load();
-  const res = await new Promise((resolve) => calls.listener({ action: 'disconnect' }, {}, resolve));
+test('an expired token (401) is dropped and the lookup retried once', async () => {
+  const { res, calls } = await lookup('chatgpt.com', ['openai'], { failFirst: { status: 401, count: 1 } });
+  assert.deepEqual(codesOf(res), ['417382']);
+  assert.deepEqual(calls.removedTokens, ['tok']);
+  assert.deepEqual(calls.interactive, [false, false]);
+});
+
+test('not connected: returns [] without network calls', async () => {
+  const { ctx, calls } = load({ token: null });
+  assert.deepEqual(json(await ctx.findCodesForDomain('github.com')), []);
+  assert.equal(calls.fetch.length, 0);
+  assert.equal(ctx.getDiagnostics('github.com').result, 'not-connected');
+});
+
+// --- Diagnostics ----------------------------------------------------------------
+
+test('diagnostics explain each outcome and never contain codes or subjects', async () => {
+  const all = ['newsletter', 'openai', 'esp'];
+  const outcomes = {
+    'chatgpt.com': 'code-found',
+    'acme-example.com': 'matched-but-no-code',
+    'unrelated.example': 'no-matching-sender',
+  };
+  for (const [site, result] of Object.entries(outcomes)) {
+    const { calls } = await lookup(site, all);
+    const d = await send(calls, { action: 'getDiagnostics', domain: site });
+    assert.equal(d.result, result, site);
+    assert.equal(d.messagesInWindow, 3);
+    const text = JSON.stringify(d);
+    for (const secret of ['417382', '662190', 'ChatGPT code', 'Tapestry', 'roadmap', 'noreply', '@']) {
+      assert.equal(text.includes(secret), false, `${site} diagnostics leak ${secret}`);
+    }
+  }
+  const empty = await lookup('chatgpt.com', []);
+  assert.equal((await send(empty.calls, { action: 'getDiagnostics', domain: 'chatgpt.com' })).result, 'no-recent-mail');
+  const failing = await lookup('chatgpt.com', ['openai'], { failFirst: { status: 403, count: 5 } });
+  assert.equal((await send(failing.calls, { action: 'getDiagnostics', domain: 'chatgpt.com' })).result, 'gmail-api-403');
+});
+
+// --- Connect / disconnect -------------------------------------------------------
+
+test('disconnect revokes the token via POST and clears stored state and memory', async () => {
+  const { ctx, calls } = load({ messages: [FIXTURES.openai()] });
+  await ctx.findCodesForDomain('chatgpt.com');
+  const res = await send(calls, { action: 'disconnect' });
   assert.equal(res.disconnected, true);
   const revoke = calls.fetch.find(c => c.url === 'https://oauth2.googleapis.com/revoke');
   assert.equal(revoke.init.method, 'POST');
   assert.equal(revoke.init.body, 'token=tok');
   assert.equal(JSON.stringify(calls.removed), JSON.stringify([['authCached', 'recentFills']]));
+  assert.equal(ctx.getDiagnostics('chatgpt.com'), null);
 });
 
 test('only the authenticate action requests an interactive token', async () => {
   const { calls } = load();
-  await new Promise((resolve) => calls.listener({ action: 'authenticate' }, {}, resolve));
+  await send(calls, { action: 'authenticate' });
   assert.deepEqual(calls.interactive, [true]);
+});
+
+test('accepts the object form of getAuthToken results', async () => {
+  const { ctx, calls } = load({ messages: [FIXTURES.openai()] });
+  const orig = vm.runInContext('chrome.identity.getAuthToken', ctx);
+  vm.runInContext('chrome', ctx).identity.getAuthToken = (o, cb) => orig(o, (t) => cb({ token: t, grantedScopes: [] }));
+  assert.deepEqual(codesOf(json(await ctx.findCodesForDomain('chatgpt.com'))), ['417382']);
+  assert.ok(calls.fetch.length > 0);
 });
