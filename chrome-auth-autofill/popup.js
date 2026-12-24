@@ -56,6 +56,7 @@ function showState(name) {
 }
 
 function renderCodeDigits(code) {
+  codeDigits.classList.toggle('long', code.length > 7);
   codeDigits.innerHTML = code.split('').map(d =>
     `<div class="code-digit">${escapeHtml(d)}</div>`
   ).join('');
@@ -298,7 +299,7 @@ function renderDiagnostics(d) {
   const list = add('ul', 'diag-msgs', '');
   d.messages.forEach(m => {
     const li = document.createElement('li');
-    li.textContent = `${m.sender} · ${m.ageSeconds}s ago · match: ${m.matched} · code: ${m.codeLength ? `${m.codeLength} digits` : 'none'}`;
+    li.textContent = `${m.sender} · ${m.ageSeconds}s ago · match: ${m.matched} · code: ${m.codeLength ? `${m.codeLength} characters` : 'none'}`;
     list.appendChild(li);
   });
   add('div', 'diag-hint', DIAG_HINTS[d.result] || "Google returned an error. Click Connected → Disconnect, then Connect Gmail again.");

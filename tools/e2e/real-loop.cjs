@@ -49,6 +49,8 @@ const SITES = {
   canva: { senders: ['canva.com'], drive: flow({ url: 'https://www.canva.com/login', pre: [/continue with email/i], submit: /^continue$/i }) },
   linear: { senders: ['linear.app'], drive: flow({ url: 'https://linear.app/login', pre: [/continue with email/i] }) },
   perplexity: { senders: ['perplexity.ai'], drive: flow({ url: 'https://www.perplexity.ai/', pre: [/^sign in$/i] }) },
+  dynamic: { senders: ['dynamic.xyz', 'dynamicauth.com', 'dynamic.dev'], drive: flow({ url: 'https://playground.dynamic.xyz/' }) },
+  tapestry: { senders: ['dynamic.xyz', 'dynamicauth.com', 'usetapestry.dev'], drive: flow({ url: 'https://app.usetapestry.dev/' }) },
   reddit: { senders: ['reddit.com', 'redditmail.com'], drive: flow({ url: 'https://www.reddit.com/login/' }) },
   openai: {
     senders: ['openai.com', 'chatgpt.com'],
@@ -121,6 +123,15 @@ function patchSource(token, senders) {
   await SITES[site].drive(page);
   await page.waitForTimeout(8000);
   const after = await page.evaluate(() => (document.body?.innerText || '').replace(/\d/g, '#').replace(/\S+@\S+/g, '<email>').slice(0, 400)).catch(() => '');
+  // Structure of the code-entry UI (attributes only, no values).
+  const fields = await page.evaluate(() => {
+    const out = [];
+    const walk = (root, d) => { root.querySelectorAll('input').forEach(i => { if (i.offsetParent || i.getClientRects().length) out.push(`${'>'.repeat(d)}${i.type}|name=${i.name}|ph=${i.placeholder}|ac=${i.autocomplete}|ml=${i.maxLength}|im=${i.inputMode}|pat=${i.pattern}|aria=${i.getAttribute('aria-label') || ''}`); });
+      root.querySelectorAll('*').forEach(el => el.shadowRoot && walk(el.shadowRoot, d + 1)); };
+    walk(document, 0);
+    return { iframes: [...document.querySelectorAll('iframe')].map(f => new URL(f.src || 'about:blank', location.href).hostname), inputs: out };
+  }).catch(() => null);
+  console.log('code UI:', JSON.stringify(fields));
   console.log('after sign-in step:', page.url().split('?')[0], '|', after.replace(/\s+/g, ' '));
 
   // Wait for the extension's suggestion (or time out) while the code email arrives.

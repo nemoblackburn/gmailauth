@@ -208,17 +208,47 @@ const PERSONAL_MAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com', 'outlook.c
 const DOMAIN_GROUP_INDEX = new Map();
 DOMAIN_GROUPS.forEach((group, i) => group.forEach(d => DOMAIN_GROUP_INDEX.set(getBaseDomain(d), i)));
 
-// Email delivery services that send on behalf of many companies. Mail from
-// these only matches when the email itself names the site's brand.
-const SENDING_SERVICES = [
-  'dynamic.xyz', 'dynamicauth.com', 'privy.io', 'sendgrid.net', 'mailgun.org', 'amazonses.com',
-  'postmarkapp.com', 'mailchimp.com', 'mandrill.com', 'mandrillapp.com', 'sparkpostmail.com',
-  'mailjet.com', 'sendinblue.com', 'brevo.com', 'customer.io', 'auth0.com', 'clerk.dev',
-  'clerk.com', 'stytch.com', 'workos.com', 'magic.link', 'supabase.io', 'firebaseapp.com',
+// Sign-in providers that sites embed (their widget runs on the site's page)
+// and that email codes from their own domain on the site's behalf. Mail from
+// one of these matches a site only when (1) the page the user is on loads that
+// provider, and (2) the email's sender name or subject names the site's brand.
+// Keys are the provider's domains; values group domains of one provider.
+const AUTH_PROVIDERS = {
+  'dynamicauth.com': 'dynamic', 'dynamic.xyz': 'dynamic',
+  'privy.io': 'privy',
+  'stytch.com': 'stytch',
+  'clerk.com': 'clerk', 'clerk.dev': 'clerk', 'clerk.accounts.dev': 'clerk',
+  'auth0.com': 'auth0',
+  'workos.com': 'workos',
+  'magic.link': 'magic',
+  'supabase.co': 'supabase', 'supabase.io': 'supabase',
+  'firebaseapp.com': 'firebase',
+};
+
+// Email delivery services that carry mail for many companies. Mail from these
+// matches only when the email contains the site's full domain name.
+const MAIL_TRANSPORTS = [
+  'sendgrid.net', 'mailgun.org', 'amazonses.com', 'postmarkapp.com', 'mailchimp.com',
+  'mandrill.com', 'mandrillapp.com', 'sparkpostmail.com', 'mailjet.com', 'sendinblue.com',
+  'brevo.com', 'customer.io',
 ];
 
+const endsWithDomain = (domain, suffix) => domain === suffix || domain.endsWith(`.${suffix}`);
+
+function authProviderOf(domain) {
+  if (!domain) return null;
+  const key = Object.keys(AUTH_PROVIDERS).find(d => endsWithDomain(domain, d));
+  return key ? AUTH_PROVIDERS[key] : null;
+}
+
+function isMailTransport(domain) {
+  return !!domain && MAIL_TRANSPORTS.some(d => endsWithDomain(domain, d));
+}
+
 // Returns the reason the sender matches the site, or null.
-function matchReason(emailDomain, currentDomain, emailSubject = '', emailBody = '') {
+//   context.senderName     display name from the From header
+//   context.pageProviders  provider ids the page loads (from the content script)
+function matchReason(emailDomain, currentDomain, emailSubject = '', emailBody = '', context = {}) {
   if (!emailDomain || !currentDomain) return null;
   const senderBase = getBaseDomain(emailDomain);
   const siteBase = getBaseDomain(currentDomain);
@@ -230,64 +260,58 @@ function matchReason(emailDomain, currentDomain, emailSubject = '', emailBody = 
   const senderGroup = PERSONAL_MAIL_DOMAINS.has(senderBase) ? undefined : DOMAIN_GROUP_INDEX.get(senderBase);
   if (senderGroup !== undefined && senderGroup === DOMAIN_GROUP_INDEX.get(siteBase)) return 'same-company';
 
-  if (isSendingService(emailDomain)) {
-    const fullEmailText = `${emailSubject} ${emailBody}`.toLowerCase();
-    if (fullEmailText.includes(siteBase)) return 'sending-service-names-domain';
-    if (extractBrandKeywords(currentDomain).some(keyword => fullEmailText.includes(keyword))) {
-      return 'sending-service-names-brand';
-    }
+  const text = `${emailSubject}\n${emailBody}`.toLowerCase();
+  const provider = authProviderOf(emailDomain);
+  if (provider) {
+    if (namesDomain(text, siteBase)) return 'provider-names-site-domain';
+    const onPage = (context.pageProviders || []).includes(provider);
+    if (onPage && brandNamed(currentDomain, `${context.senderName || ''}\n${emailSubject}`)) return 'provider-on-page-names-brand';
+    return null;
   }
+  if (isMailTransport(emailDomain) && namesDomain(text, siteBase)) return 'mail-service-names-site-domain';
   return null;
 }
 
 // Decided from the From header alone: could this sender's mail be for this
 // site? Only then is the full message downloaded.
-function senderMayMatch(emailDomain, currentDomain) {
+function senderMayMatch(emailDomain, currentDomain, context = {}) {
   if (!emailDomain || !currentDomain) return false;
-  if (matchReason(emailDomain, currentDomain) !== null) return true;
-  return isSendingService(emailDomain);
+  if (matchReason(emailDomain, currentDomain, '', '', context) !== null) return true;
+  const provider = authProviderOf(emailDomain);
+  if (provider) return (context.pageProviders || []).includes(provider);
+  return isMailTransport(emailDomain);
 }
 
-function isSendingService(emailDomain) {
-  return SENDING_SERVICES.some(service => emailDomain === service || emailDomain.endsWith(`.${service}`));
+function domainsMatch(emailDomain, currentDomain, emailSubject = '', emailBody = '', context = {}) {
+  return matchReason(emailDomain, currentDomain, emailSubject, emailBody, context) !== null;
 }
 
-function domainsMatch(emailDomain, currentDomain, emailSubject = '', emailBody = '') {
-  return matchReason(emailDomain, currentDomain, emailSubject, emailBody) !== null;
+function namesDomain(lowerText, siteBase) {
+  const escaped = siteBase.replace(/[.]/g, '\\.');
+  return new RegExp(`(^|[^a-z0-9.-])(?:[a-z0-9-]+\\.)*${escaped}(?![a-z0-9-])`).test(lowerText);
 }
 
-// Extract brand-specific keywords from domain (not generic words)
-// e.g., "app.usetapestry.dev" -> ["usetapestry", "tapestry"]
+// Brand names a site can go by, from its registrable label only:
+// "app.usetapestry.dev" → ["usetapestry", "tapestry"]. Hyphenated labels stay
+// whole ("tapestry-login.com" → ["tapestry-login"]), so a
+// look-alike built by adding a word to a brand does not match that brand.
+const GENERIC_PREFIXES = ['use', 'get', 'try', 'join', 'go', 'my', 'the'];
+const GENERIC_SUFFIXES = ['app', 'hq', 'labs'];
 function extractBrandKeywords(domain) {
   if (!domain) return [];
+  const label = (getBaseDomain(domain) || domain).split('.')[0].toLowerCase();
   const keywords = new Set();
-  const genericPrefixes = ['use', 'get', 'try', 'go', 'my', 'the', 'app'];
-  const genericSuffixes = ['app', 'hq', 'io', 'co', 'inc', 'labs', 'tech'];
-  const genericWords = new Set([
-    'app', 'www', 'api', 'auth', 'login', 'mail', 'email', 'account', 'accounts', 'secure', 'id', 'sso',
-    'dev', 'staging', 'prod', 'test', 'beta', 'admin', 'signin', 'verify',
-    'dashboard', 'portal', 'web', 'mobile', 'cloud'
-  ]);
-
-  const base = getBaseDomain(domain) || domain;
-  const label = base.split('.')[0].toLowerCase();
-  for (const part of label.split('-')) {
-    if (genericWords.has(part)) continue;
-    if (part.length >= 5) keywords.add(part);
-    for (const prefix of genericPrefixes) {
-      if (part.startsWith(prefix) && part.length > prefix.length + 3) {
-        const core = part.slice(prefix.length);
-        if (core.length >= 4 && !genericWords.has(core)) keywords.add(core);
-      }
-    }
-    for (const suffix of genericSuffixes) {
-      if (part.endsWith(suffix) && part.length > suffix.length + 3) {
-        const core = part.slice(0, -suffix.length);
-        if (core.length >= 4 && !genericWords.has(core)) keywords.add(core);
-      }
-    }
+  if (label.length >= 3) keywords.add(label);
+  if (!label.includes('-')) {
+    for (const prefix of GENERIC_PREFIXES) if (label.startsWith(prefix) && label.length - prefix.length >= 4) keywords.add(label.slice(prefix.length));
+    for (const suffix of GENERIC_SUFFIXES) if (label.endsWith(suffix) && label.length - suffix.length >= 4) keywords.add(label.slice(0, -suffix.length));
   }
-  return Array.from(keywords);
+  return [...keywords];
+}
+
+function brandNamed(domain, text) {
+  const lower = (text || '').toLowerCase();
+  return extractBrandKeywords(domain).some(k => new RegExp(`(^|[^a-z0-9])${k.replace(/[-]/g, '\\-')}([^a-z0-9]|$)`).test(lower));
 }
 
 // ---------------------------------------------------------------------------
@@ -295,71 +319,110 @@ function extractBrandKeywords(domain) {
 
 const CODE_WORDS = /\b(code|codes|verification|verify|verifying|otp|one[- ]time|passcode|pass code|pin|security|login|log in|log-in|sign(?:ing)?[- ]?in|signin|log(?:ging)?[- ]?in|confirm|confirmation|authenticat\w*|2fa|mfa|two[- ]factor|token|temporary|c[oó]digo|code de|bestätigungscode|kod)\b/i;
 
+// Uppercase words that look code-like but are ordinary text.
+const NOT_CODES = new Set(('HTTP HTTPS HTML CSS USA LLC INC LTD GMBH FAQ UTC GMT PST PDT EST EDT CET BST IST ' +
+  'OTP PIN CODE CODES LOGIN EMAIL SIGN SIGNIN VERIFY TOKEN NOTE IMPORTANT URGENT ACTION REQUIRED WARNING NOTICE ' +
+  'HELP TEAM SUPPORT ACCOUNT SECURITY PASSWORD RESET CONFIRM WELCOME HELLO THANKS PMB SUITE APT USD EUR GBP ' +
+  'API SDK SMS MFA TWOFA ENTER COPY PASTE NEVER SHARE EXPIRES MINUTES IGNORE').split(' '));
+
+function looksLikeLetterCode(token) {
+  const chars = token.replace(/-/g, '');
+  if (NOT_CODES.has(chars.toUpperCase()) && chars === chars.toUpperCase()) return false;
+  const hasDigit = /\d/.test(chars);
+  const hasUpper = /[A-Z]/.test(chars);
+  const hasLower = /[a-z]/.test(chars);
+  if (hasDigit && (hasUpper || hasLower)) return true;           // A7K2QX, x9f3kq
+  if (!hasLower && hasUpper) return chars.length >= 5;            // QWERTY-style all caps
+  if (hasUpper && hasLower) return /[A-Z]/.test(chars.slice(1)); // XkqzbT (not "Hello")
+  return false;                                                   // lowercase words
+}
+
 // Finds the most likely one-time code in subject + body.
-// Candidates are 4–8 digit runs, plus "123 456" / "123-456" split codes.
+// Candidates: 4–8 digit runs, "123 456" / "123-456" split codes, and (unless
+// the field only takes digits) letter or mixed codes of 4–12 characters.
 // Each is scored by where it appears and what surrounds it; numbers that look
-// like years, prices, phone numbers, colours, dates or URLs lose points.
-// expectedLength (from the code field, when known) breaks ties.
-function findCodeCandidates(subject, body, expectedLength = 0) {
+// like years, prices, phone numbers, colours or URLs, and tokens that look like
+// ordinary words, references or tracking IDs, lose points. The code field's
+// expected length and character set, when the page reveals them, break ties.
+function findCodeCandidates(subject, body, expectedLength = 0, expectedCharset = null) {
   const candidates = [];
   const sources = [{ text: subject || '', inSubject: true }, { text: body || '', inSubject: false }];
-  const pattern = /(?<![\w#$€£¥.,:/=-])(\d{3,4})[ \u00a0-](\d{3,4})(?![\w.,-]?\d)|(?<![\w#$€£¥.,:/=-])(\d{4,8})(?![\w%]|[.,]\d)/g;
+  const numeric = /(?<![\w#$€£¥.,:/=-])(\d{3,4})[ \u00a0-](\d{3,4})(?![\w.,-]?\d)|(?<![\w#$€£¥.,:/=-])(\d{4,8})(?![\w%]|[.,]\d)/g;
+  const lettered = /(?<![\w#@$€£¥.:/=&?-])([A-Za-z0-9]{4,12}|[A-Za-z0-9]{3,6}-[A-Za-z0-9]{3,6})(?![\w@]|[.:/-]\w)/g;
 
-  for (const { text, inSubject } of sources) {
-    for (const match of text.matchAll(pattern)) {
+  const score = ({ text, inSubject }, start, length, code, kind) => {
+    const before = text.slice(Math.max(0, start - 80), start);
+    const after = text.slice(start + length, start + length + 40);
+    let s = kind === 'letters' ? -1 : 0;
+    if (inSubject) s += 3;
+    if (CODE_WORDS.test(before.slice(-60))) s += 4;
+    else if (CODE_WORDS.test(after)) s += 2;
+    if (/[:：]\s*$/.test(before) || /\bis\s*$/i.test(before)) s += 2;
+    if (/(^|\n)\s*$/.test(before) && /^\s*(\n|$)/.test(after)) s += kind === 'letters' ? 2 : 1; // on its own line
+    if (code.length === 6) s += 2;
+    if (expectedLength) s += code.length === expectedLength ? 3 : -3;
+    if (/\b(ref|reference|order|invoice|ticket|case|account|acct|id|no\.?|number|tracking|confirmation number|serial|sku|#)\s*[:#]?\s*$/i.test(before)) s -= 4;
+    if (/(https?:\/\/|www\.)\S*$/i.test(before)) s -= 6;
+    return s;
+  };
+
+  for (const source of sources) {
+    const { text } = source;
+    for (const match of text.matchAll(numeric)) {
       const code = match[3] || `${match[1]}${match[2]}`;
-      const split = !match[3];
       if (code.length < 4 || code.length > 8) continue;
       const start = match.index;
       const before = text.slice(Math.max(0, start - 80), start);
       const after = text.slice(start + match[0].length, start + match[0].length + 40);
-      let score = 0;
-
-      if (inSubject) score += 3;
-      if (CODE_WORDS.test(before.slice(-60))) score += 4;
-      else if (CODE_WORDS.test(after)) score += 2;
-      if (/[:：]\s*$/.test(before) || /\bis\s*$/i.test(before)) score += 2;
-      if (/^\s*$/.test(text.slice(Math.max(0, start - 2), start)) && /^\s*(\n|$)/.test(after)) score += 1; // on its own line
-      if (code.length === 6) score += 2;
-      if (expectedLength && code.length === expectedLength) score += 3;
-      else if (expectedLength && code.length !== expectedLength) score -= 3;
-      if (split) score -= 1;
-
-      if (code.length === 4 && /^(19|20)\d{2}$/.test(code)) score -= 6;                    // year
-      if (/[$€£¥]\s*$|\b(usd|eur|gbp)\s*$/i.test(before)) score -= 6;                         // price
-      if (/(\+\d{1,3}[\s.-]?)?\(?\d{2,4}\)?[\s.-]*$/.test(before) && /^[\s.-]*\d{3,4}/.test(after)) score -= 6; // phone
-      if (/\b(ref|reference|order|invoice|ticket|case|account|acct|id|no\.?|number|#)\s*[:#]?\s*$/i.test(before)) score -= 4;
-      if (/^\s*(px|em|pt|%|ms|kb|mb)\b/i.test(after)) score -= 6;                              // css / sizes
-      if (/(https?:\/\/|www\.)\S*$/i.test(before)) score -= 6;                                 // inside a URL
-      if (/^(\d)\1+$/.test(code)) score -= 2;                                                  // 000000
-      if ('0123456789'.includes(code) || '9876543210'.includes(code)) score -= 2;             // 123456
-
-      candidates.push({ code, score });
+      let s = score(source, start, match[0].length, code, 'digits');
+      if (!match[3]) s -= 1;
+      if (code.length === 4 && /^(19|20)\d{2}$/.test(code)) s -= 6;                    // year
+      if (/[$€£¥]\s*$|\b(usd|eur|gbp)\s*$/i.test(before)) s -= 6;                         // price
+      if (/(\+\d{1,3}[\s.-]?)?\(?\d{2,4}\)?[\s.-]*$/.test(before) && /^[\s.-]*\d{3,4}/.test(after)) s -= 6; // phone
+      if (/^\s*(px|em|pt|%|ms|kb|mb)\b/i.test(after)) s -= 6;                              // css / sizes
+      if (/^\s+([A-Z][a-z]+\s+){1,3}(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|pkwy|suite|floor|plaza|sq)\b/i.test(after)) s -= 6; // street address
+      if (/^(\d)\1+$/.test(code)) s -= 2;                                                  // 000000
+      if ('0123456789'.includes(code) || '9876543210'.includes(code)) s -= 2;             // 123456
+      candidates.push({ code, score: s, kind: 'digits' });
+    }
+    if (expectedCharset === 'digits') continue;
+    for (const match of text.matchAll(lettered)) {
+      const token = match[1];
+      if (/^\d+$/.test(token.replace(/-/g, ''))) continue; // handled above
+      if (!looksLikeLetterCode(token)) continue;
+      const code = token.replace(/-/g, '');
+      let s = score(source, match.index, token.length, code, 'letters');
+      const strongContext = CODE_WORDS.test(text.slice(Math.max(0, match.index - 40), match.index)) && /([:：]|\bis)\s*$/i.test(text.slice(0, match.index));
+      if (code.length > 8 && /\d/.test(code) && !strongContext && !(expectedLength && code.length === expectedLength)) s -= 1; // long IDs
+      if (/^1Z[0-9A-Z]{16}$/.test(code) || /^[A-Z]{2}\d{9}[A-Z]{2}$/.test(code)) s -= 8;    // parcel tracking numbers
+      candidates.push({ code, score: s, kind: 'letters' });
     }
   }
   return candidates;
 }
 
-function extractCode(subject, body, expectedLength = 0) {
-  const candidates = findCodeCandidates(subject, body, expectedLength);
+function extractCode(subject, body, expectedLength = 0, expectedCharset = null) {
   // The email must actually read like a verification email.
   if (!CODE_WORDS.test(`${subject}\n${body}`)) return null;
-  candidates.sort((a, b) => b.score - a.score);
+  const candidates = findCodeCandidates(subject, body, expectedLength, expectedCharset);
+  candidates.sort((a, b) => b.score - a.score || (a.kind === 'digits' ? -1 : 1));
   const best = candidates[0];
-  return best && best.score >= 4 ? best.code : null;
+  if (!best) return null;
+  const threshold = best.kind === 'letters' ? 5 : 4;
+  return best.score >= threshold ? best.code : null;
 }
 
-// Backwards-compatible helper used by tests: codes from a raw Gmail message.
-function extractCodes(emailData, expectedLength = 0) {
+// Codes from a raw Gmail message (used by tests).
+function extractCodes(emailData, expectedLength = 0, expectedCharset = null) {
   const texts = getMessageTexts(emailData.payload);
-  const code = extractCodeFromTexts(getSubject(emailData), texts, expectedLength);
+  const code = extractCodeFromTexts(getSubject(emailData), texts, expectedLength, expectedCharset);
   return code ? [code] : [];
 }
 
 // Plain text first; fall back to the HTML version when plain has no code.
-function extractCodeFromTexts(subject, texts, expectedLength = 0) {
-  return extractCode(subject, texts.plain, expectedLength)
-    || (texts.html && texts.html !== texts.plain ? extractCode(subject, texts.html, expectedLength) : null);
+function extractCodeFromTexts(subject, texts, expectedLength = 0, expectedCharset = null) {
+  return extractCode(subject, texts.plain, expectedLength, expectedCharset)
+    || (texts.html && texts.html !== texts.plain ? extractCode(subject, texts.html, expectedLength, expectedCharset) : null);
 }
 
 // ---------------------------------------------------------------------------
@@ -398,6 +461,7 @@ async function getMessageMeta(token, messageId) {
   const meta = {
     id: messageId,
     senderDomain: getSenderDomain(emailData),
+    senderName: getHeader(emailData, 'from').replace(/<[^>]*>/g, '').replace(/"/g, '').trim(),
     outgoing: labels.includes('SENT') || labels.includes('DRAFT'),
     timestamp: parseInt(emailData.internalDate, 10),
     cachedAt: Date.now(),
@@ -438,7 +502,14 @@ globalThis.fromgmailDiagnostics = getDiagnostics;
 // ---------------------------------------------------------------------------
 // Lookup
 
-async function findCodesForDomain(currentDomain, afterTimestamp = 0, expectedLength = 0) {
+// options (from the content script, describing the code field and page):
+//   expectedLength   number of characters the field takes, when known
+//   expectedCharset  'digits' when the field only accepts digits
+//   pageProviders    sign-in provider ids whose code the page loads
+async function findCodesForDomain(currentDomain, afterTimestamp = 0, options = {}) {
+  if (typeof options === 'number') options = { expectedLength: options };
+  const { expectedLength = 0, expectedCharset = null } = options;
+  const pageProviders = (options.pageProviders || []).filter(p => Object.values(AUTH_PROVIDERS).includes(p));
   const now = Date.now();
   const windowStart = Math.max(afterTimestamp || 0, now - LOOKBACK_MS);
   const diag = {
@@ -446,6 +517,8 @@ async function findCodesForDomain(currentDomain, afterTimestamp = 0, expectedLen
     site: currentDomain,
     windowSeconds: Math.round((now - windowStart) / 1000),
     expectedLength: expectedLength || null,
+    expectedCharset: expectedCharset || 'any',
+    pageProviders,
     stage: 'start',
     messagesListed: 0,
     messagesInWindow: 0,
@@ -474,11 +547,12 @@ async function findCodesForDomain(currentDomain, afterTimestamp = 0, expectedLen
           codeLength: 0
         };
         diag.messages.push(entry);
-        if (!senderMayMatch(meta.senderDomain, currentDomain)) continue;
+        const context = { senderName: meta.senderName, pageProviders };
+        if (!senderMayMatch(meta.senderDomain, currentDomain, context)) continue;
 
         const { subject, texts } = await getFullText(token, meta);
-        const reason = matchReason(meta.senderDomain, currentDomain, subject, `${texts.plain}\n${texts.html}`);
-        const code = reason ? extractCodeFromTexts(subject, texts, expectedLength) : null;
+        const reason = matchReason(meta.senderDomain, currentDomain, subject, `${texts.plain}\n${texts.html}`, context);
+        const code = reason ? extractCodeFromTexts(subject, texts, expectedLength, expectedCharset) : null;
         entry.matched = reason || 'no';
         entry.codeLength = code ? code.length : 0;
         if (code) {
@@ -511,7 +585,11 @@ async function findCodesForDomain(currentDomain, afterTimestamp = 0, expectedLen
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'findCodes') {
-    findCodesForDomain(request.domain, request.afterTimestamp, request.expectedLength).then(sendResponse);
+    findCodesForDomain(request.domain, request.afterTimestamp, {
+      expectedLength: request.expectedLength,
+      expectedCharset: request.expectedCharset,
+      pageProviders: request.pageProviders
+    }).then(sendResponse);
     return true; // Keep channel open for async response
   }
 
