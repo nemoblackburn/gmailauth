@@ -4,22 +4,22 @@ The extension calls `chrome.identity.getAuthToken` with the OAuth client in
 `chrome-auth-autofill/manifest.json` and the scope
 `https://www.googleapis.com/auth/gmail.readonly`.
 
-## Current state (checked in the Cloud Console on 2026-12-23)
+## Current state (checked in the Cloud Console on 2026-12-24)
 
 | Item | State |
 |---|---|
 | Account | `nehemiah.blackburn@gmail.com`: `roles/owner` on `gmailauthcode` and owner of the Web Store publisher "nemoblackburn.com" |
 | Cloud project | `gmailauthcode` (number `18106671709`). Gmail API enabled |
-| Store item | **`jnefhllmmkkiedjpmnccccdmepefnjil`**, created as a **Draft** (not submitted). [Dashboard](https://chrome.google.com/webstore/devconsole/3efe5a03-4a5a-416c-9b69-cb31432fd3fd/jnefhllmmkkiedjpmnccccdmepefnjil/edit) |
+| Store item | **`jnefhllmmkkiedjpmnccccdmepefnjil`**, version 1.0.0 submitted to the Chrome Web Store on 2026-12-23 and pending review. [Dashboard](https://chrome.google.com/webstore/devconsole/3efe5a03-4a5a-416c-9b69-cb31432fd3fd/jnefhllmmkkiedjpmnccccdmepefnjil/edit) |
 | Manifest `key` | Added. An unpacked load of `chrome-auth-autofill/` gets ID `jnefhllmmkkiedjpmnccccdmepefnjil` (tested). `npm run build` strips it from the upload |
 | OAuth client used by the extension | **New:** "fromGmail (Chrome Web Store)", `18106671709-pbam1m9ospfhiqb8edupm09bcts4sk2g`, type Chrome Extension, Item ID `jnefhllmmkkiedjpmnccccdmepefnjil`. The manifest now uses it |
-| Old OAuth client | "fromGmail", `18106671709-vhb3ugns8qe94bd21qjodnrc7o1ud5ua`, Chrome Extension, Item ID `eicdgijbbhhagjnakmgnagjpnapbgolm` (not a store item; an earlier unpacked build). **Left untouched**, in case an existing dev install uses it. Delete it once nothing does |
+| Old OAuth client | "fromGmail", `18106671709-vhb3ugns8qe94bd21qjodnrc7o1ud5ua` (Item ID `eicdgijbbhhagjnakmgnagjpnapbgolm`). **Deleted on 2026-12-23** after its full ID was matched on its page. It can be restored for 30 days. Only the `pbam1…` client remains for fromGmail |
 | Other client in the project | "Desktop client 1Shorts Hook Uploader" (Desktop). Belongs to the YouTube tool in `takewise/shorts-growth`, which requests `youtube.readonly` and `yt-analytics.readonly`. Untouched |
 | Publishing status | **In production**, User type External. It was already like this before any change |
 | User cap | **2 / 100** used (lifetime, cannot be reset) |
 | Data access | Now **only** `gmail.readonly` (restricted). `userinfo.email` was removed, since the extension never requests it |
-| Branding | App name "fromGmail", support email set, logo uploaded, homepage `https://fromgmail.com`, privacy `https://www.fromgmail.com/privacy`, terms `https://www.fromgmail.com/terms`, authorized domain `fromgmail.com` |
-| Verification Center | Branding: "You previously submitted this app for verification but it was not approved." Data access: same, plus "You need to verify and publish your branding before you can request for verification." The rejection reasons aren't shown in the console; Google emails them to the owner |
+| Branding | App name "fromGmail", support email set, logo uploaded, homepage `https://fromgmail.com`, privacy `https://www.fromgmail.com/privacy`, terms `https://www.fromgmail.com/terms`, authorized domain `fromgmail.com`. **Verified and published on 2026-12-23** ("Your branding has been verified and is being shown to users.") |
+| Verification Center | Data access: **"Your app's data access is under review."** Submitted on 2026-12-24 (see [What was submitted](#what-was-submitted-2026-12-24)) |
 
 ### Verification blockers found in the console
 
@@ -84,8 +84,8 @@ the owner pays the lab's fee.
 | 5 | Branding: already complete, no change made. May need a rename depending on the rejection email | Owner | Cloud Console | — |
 | 6 | ~~Verify `fromgmail.com` in Search Console~~ **Already verified** (Domain property, "Domain name provider" method; existing Cloudflare TXT `google-site-verification=Dr3On6o3…`). No DNS change made | — | — | done |
 | 7 | ~~Data access only `gmail.readonly`~~ **Done**. Audience was already In production | Agent | Cloud Console | done |
-| 8 | Record the demo video and upload it to YouTube as Unlisted (see below) | Owner | YouTube | about 1 hour |
-| 9 | **Submit for verification** with the answers below | **Owner** (this is a statement to Google) | Cloud Console | brand review 2–3 business days; restricted-scope review "can potentially take several weeks" (Google) |
+| 8 | ~~Record the demo video~~ **Done**: https://youtu.be/U064SoyNo_0 (Unlisted, 2:05) | Agent | YouTube | done |
+| 9 | ~~**Submit for verification**~~ **Submitted 2026-12-24**, approved by the owner (see below) | **Owner** (this is a statement to Google) | Cloud Console | brand review 2–3 business days; restricted-scope review "can potentially take several weeks" (Google) |
 | 10 | If Google asks for a security assessment: complete CASA with an authorized lab | Owner | lab portal | weeks; fee paid to lab |
 | 11 | CWS: complete Privacy practices (see `listing.md`), then **Submit for review** with Public visibility | **Owner** (declarations to Google) | CWS dashboard | review is usually a few days; extensions with broad host access can take longer |
 
@@ -94,7 +94,60 @@ step 9 completes, though, public users will hit the unverified-app warning or
 won't be able to sign in. The owner may prefer to publish only after
 verification, or to publish as **Unlisted** for testers first.
 
-## Draft answers for the verification form (owner to review and submit)
+## What was submitted (2026-12-24)
+
+Submitted in Google Auth Platform → Verification Center → Prepare for
+verification, project `gmailauthcode`. The owner approved the answers and both
+acknowledgements. Copied exactly as entered.
+
+**Data Access → "What features will you use?"**: Email productivity (the other
+options were Email backup/takeout, Email client, Email reporting and monitoring).
+
+**Data Access → "How will the scopes be used?"** (`gmail.readonly`)
+
+> fromGmail is a Chrome extension with one feature: when a user is signing in to a website that has emailed them a one-time verification code, it finds that code in the user's Gmail and offers to fill it into the website's code field when the user clicks. To do this it reads the user's newest messages: it lists the 15 most recent message IDs, reads only the From header, date and labels of each, and downloads a message only if it arrived in the last 5 minutes and its sender can belong to the website being signed in to. It then reads that message's subject and body, because most services put the code only in the body. gmail.metadata is not sufficient because it does not expose message bodies; no narrower scope gives read access to message content. The extension never sends, modifies, labels or deletes email.
+
+**Data Access → Demo video**: https://youtu.be/U064SoyNo_0
+
+**Additional info**
+
+> Google's restricted-scope guidance says: "If you store or transmit restricted scope data on servers, then you need to complete a security assessment." fromGmail does neither. It has no backend server: the extension's only network requests are to gmail.googleapis.com and to oauth2.googleapis.com/revoke, made directly from the user's browser with the user's own token. Gmail data is not stored (only held in memory for up to 6 minutes) and is not transmitted anywhere other than from Google to the user's own browser. The full source is public at https://github.com/nemoblackburn/gmailauth, and the Chrome Web Store package can be inspected to confirm these are the only endpoints. We therefore ask that the assessment requirement from the March 2026 review be reconsidered for this resubmission.
+
+The form has no separate question about data handling, and "Additional info" is
+limited to 1000 characters, so the drafted data-handling answer was **not**
+submitted. It is kept here in case Google asks:
+
+> Gmail data is accessed only from the user's own browser, directly from the Gmail API, and processed in memory in the extension. What it reads is kept in the extension's service-worker memory for at most 6 minutes to avoid downloading the same message twice, and is never written to disk. A troubleshooting summary of the last 10 checks (website, sender domains, match result, code length; never codes, subjects or message text) is kept in memory too. No Gmail data is sent to the developer or to any third party, there are no analytics, and there is no fromGmail server. On the device, the extension stores only a "connected" flag and a list of up to 5 website hostnames where the user copied a code; neither contains Gmail data. Users can revoke access from the popup (Disconnect, which revokes the token with Google) or from their Google Account.
+
+**Verification Questionnaire**
+
+| Question | Answer |
+|---|---|
+| Is your application for personal use only? | No |
+| Is your application for Internal use only? | No |
+| Is your application for Development/Testing/Staging use only? | No |
+| Is your application a Gmail SMTP Plugin only for use by WordPress Site Admin(s)? | No |
+
+**Acknowledgements (both ticked)**
+
+> I acknowledge that I have read through the verification requirements for submission and my application meets all requirements.
+
+> I understand that if I am requesting restricted scopes, I am required to complete the Cloud App Security Assessment (CASA) before access to the restricted APIs can be approved. An independent assessment is required for every individual OAuth project, and this assessment must be recertified annually.
+
+The second acknowledgement is mandatory to submit. The request to reconsider the
+assessment is the "Additional info" text above.
+
+**What the console showed after submitting**
+
+> Your app's data access is under review.
+>
+> The Trust and Safety team has received your form. They will reach out to you via your contact email if needed. The review process can take up to 4-6 weeks. Expect the first email from our Trust and Safety team within 3-5 days. Your last approved consent screen is still in use.
+
+No case or reference number was shown. Google's emails go to the project's
+contact email and must be answered in the same thread before their stated
+deadline; the earlier submission lapsed because an email went unanswered.
+
+## Earlier drafts (superseded by the section above)
 
 **App name concern.** Google requires the app name to uniquely identify your
 brand. "fromGmail" contains the Google trademark "Gmail", and Google could
