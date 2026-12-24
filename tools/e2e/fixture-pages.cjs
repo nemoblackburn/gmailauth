@@ -47,7 +47,7 @@ const PAGES = {
       r.innerHTML = '<label>Verification code <input id="code" name="verification_code" maxlength="6"></label>';
     }});`),
   // Single-page app: email step first, code field rendered after pushState.
-  'https://app.usetapestry.dev/': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><div id="app"><input type="email" placeholder="Email"><button id="next">Continue</button></div>`, `
+  'https://app.tapestry.dev/': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><div id="app"><input type="email" placeholder="Email"><button id="next">Continue</button></div>`, `
     document.getElementById('next').onclick = () => {
       history.pushState({}, '', '/verify');
       setTimeout(() => { document.getElementById('app').innerHTML = '<p>Enter the 6-digit code</p><input id="c" name="otp" placeholder="6-digit code">'; }, 300);
@@ -60,7 +60,8 @@ const PAGES = {
   // Dynamic-style widget: open shadow DOM, one box per digit, no maxlength,
   // values controlled by the widget's own state, its own paste handler, and
   // the provider's script loaded on the page.
-  'https://app.usetapestry.dev/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
+  'https://app.tapestry.dev/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
+  'https://trytapestry.dev/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
   'https://tapestry-login.com/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
   // Look-alike of a real service: must never be offered that service's code.
   'https://openai-login.example/verify': page(`<h1>Verify</h1><input id="otp" autocomplete="one-time-code" maxlength="6">`),
@@ -99,7 +100,7 @@ function stubSource(messages) {
     args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
   });
   await ctx.route(/^https:\/\/app\.dynamicauth\.com\//, (route) => route.fulfill({ contentType: 'text/javascript', body: '/* provider sdk stub */' }));
-  await ctx.route(/^https:\/\/(login\.acme-example\.com|auth\.openai\.com|shop-example\.io|app\.usetapestry\.dev|openai-login\.example|www\.notion\.so|linear\.app|tapestry-login\.com)\//, (route) => {
+  await ctx.route(/^https:\/\/(login\.acme-example\.com|auth\.openai\.com|shop-example\.io|app\.tapestry\.dev|openai-login\.example|www\.notion\.so|linear\.app|tapestry-login\.com|trytapestry\.dev)\//, (route) => {
     const u = new URL(route.request().url());
     const key = PAGES[`${u.origin}${u.pathname}`] ? `${u.origin}${u.pathname}` : (PAGES[`${u.origin}/`] ? `${u.origin}/` : null);
     return key ? route.fulfill({ contentType: 'text/html', body: PAGES[key] }) : route.fulfill({ status: 404, body: '' });
@@ -166,7 +167,7 @@ function stubSource(messages) {
   await run('single-page app renders the code field after pushState; sent via delivery service', async () => {
     await setMail([...background, 'esp']);
     const p = await ctx.newPage();
-    await p.goto('https://app.usetapestry.dev/');
+    await p.goto('https://app.tapestry.dev/');
     await p.click('#next');
     await p.waitForSelector(SUGGESTION, { timeout: 10000 });
     await p.click(`${SUGGESTION} .auth-code-button`);
@@ -199,8 +200,8 @@ function stubSource(messages) {
   await run('Dynamic-style widget: provider email, shadow DOM, controlled boxes, page paste handler', async () => {
     await setMail([...background, 'providerForSite']);
     const p = await ctx.newPage();
-    await p.goto('https://app.usetapestry.dev/login');
-    await p.waitForSelector(SUGGESTION, { timeout: 10000 }).catch(async (e) => { console.log('loader', await p.evaluate(() => !!document.getElementById('gmail-auth-autofill-loading')), 'suggestion-any', await p.evaluate(() => document.querySelectorAll('[id^=gmail-auth]').length), 'diag', JSON.stringify(await diagFor('app.usetapestry.dev'))); throw e; });
+    await p.goto('https://app.tapestry.dev/login');
+    await p.waitForSelector(SUGGESTION, { timeout: 10000 }).catch(async (e) => { console.log('loader', await p.evaluate(() => !!document.getElementById('gmail-auth-autofill-loading')), 'suggestion-any', await p.evaluate(() => document.querySelectorAll('[id^=gmail-auth]').length), 'diag', JSON.stringify(await diagFor('app.tapestry.dev'))); throw e; });
     assert.equal(await p.$(SUGGESTION) !== null, true);
     // Nothing is filled before the click.
     assert.equal(await p.locator('otp-widget').evaluate(w => [...w.shadowRoot.querySelectorAll('input')].map(i => i.value).join('')), '');
@@ -208,9 +209,21 @@ function stubSource(messages) {
     await p.waitForTimeout(400);
     assert.equal(await p.locator('otp-widget').evaluate(w => [...w.shadowRoot.querySelectorAll('input')].map(i => i.value).join('')), '604217');
     assert.equal(await p.evaluate(() => window.__pasted === true), true); // used the page's own paste handler
-    const d = await diagFor('app.usetapestry.dev');
+    const d = await diagFor('app.tapestry.dev');
     assert.equal(JSON.stringify(d.pageProviders), '["dynamic"]');
     assert.equal(d.expectedCharset, 'digits');
+    await p.close();
+  });
+
+  await run('prefix look-alike (trytapestry.dev) using the same provider is not offered the code', async () => {
+    await setMail([...background, 'providerForSite']);
+    const p = await ctx.newPage();
+    await p.goto('https://trytapestry.dev/login');
+    await p.waitForSelector('#gmail-auth-autofill-loading', { timeout: 10000 });
+    await p.waitForTimeout(4000);
+    assert.equal(await p.$(SUGGESTION), null);
+    const d = await diagFor('trytapestry.dev');
+    assert.ok(d.messages.some(m => /does not name this site's exact name/.test(m.matched)));
     await p.close();
   });
 

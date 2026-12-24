@@ -329,7 +329,7 @@ function showAutofillSuggestion(field, codeData) {
       `).join('')}
     </div>
     <div class="auth-suggestion-info">
-      ${escapeHtml(mostRecentCode.senderDomain || '')}
+      ${escapeHtml([mostRecentCode.senderName, mostRecentCode.senderDomain].filter(Boolean).join(' · '))}
     </div>
   `;
 

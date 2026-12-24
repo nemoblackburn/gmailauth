@@ -114,7 +114,8 @@ export const FIXTURES = {
     plain: 'To login to Linear, please click this link <https://linear.app/auth/x>\nIf you can\'t click the link, you can also enter this verification code manually: KQPV7RHMWD',
   }),
 
-  // Embedded sign-in provider sending for a site (Dynamic-style).
+  // Embedded sign-in provider sending for a site (Dynamic-style); the email
+  // names only the project ("Tapestry"), never a domain.
   providerForSite: () => message({
     id: 'prov1', from: 'Tapestry <noreply@notifications.dynamicauth.com>',
     subject: 'Tapestry login code',

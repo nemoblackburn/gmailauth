@@ -291,27 +291,29 @@ function namesDomain(lowerText, siteBase) {
   return new RegExp(`(^|[^a-z0-9.-])(?:[a-z0-9-]+\\.)*${escaped}(?![a-z0-9-])`).test(lowerText);
 }
 
-// Brand names a site can go by, from its registrable label only:
-// "app.usetapestry.dev" → ["usetapestry", "tapestry"]. Hyphenated labels stay
-// whole ("tapestry-login.com" → ["tapestry-login"]), so a
-// look-alike built by adding a word to a brand does not match that brand.
-const GENERIC_PREFIXES = ['use', 'get', 'try', 'join', 'go', 'my', 'the'];
-const GENERIC_SUFFIXES = ['app', 'hq', 'labs'];
-function extractBrandKeywords(domain) {
-  if (!domain) return [];
-  const label = (getBaseDomain(domain) || domain).split('.')[0].toLowerCase();
-  const keywords = new Set();
-  if (label.length >= 3) keywords.add(label);
-  if (!label.includes('-')) {
-    for (const prefix of GENERIC_PREFIXES) if (label.startsWith(prefix) && label.length - prefix.length >= 4) keywords.add(label.slice(prefix.length));
-    for (const suffix of GENERIC_SUFFIXES) if (label.endsWith(suffix) && label.length - suffix.length >= 4) keywords.add(label.slice(0, -suffix.length));
-  }
-  return [...keywords];
+// The site's registrable label: "app.usetapestry.dev" → "usetapestry",
+// "accounts.example.co.uk" → "example".
+function siteLabel(domain) {
+  return ((getBaseDomain(domain) || domain || '').split('.')[0] || '').toLowerCase();
 }
 
+// Strict on purpose: a provider's email only names a brand, never a domain,
+// so the brand must equal the page's registrable label exactly (as a whole
+// word, case-insensitive). No prefix/suffix stripping, so "trytapestry.com"
+// or "tapestryapp.com" never match an email that names "Tapestry".
 function brandNamed(domain, text) {
-  const lower = (text || '').toLowerCase();
-  return extractBrandKeywords(domain).some(k => new RegExp(`(^|[^a-z0-9])${k.replace(/[-]/g, '\\-')}([^a-z0-9]|$)`).test(lower));
+  const label = siteLabel(domain);
+  if (label.length < 3) return false;
+  const escaped = label.replace(/[-]/g, '\\-');
+  return new RegExp(`(^|[^a-z0-9-])${escaped}([^a-z0-9-]|$)`).test((text || '').toLowerCase());
+}
+
+// Why a provider email was not matched (for the diagnostics view only).
+function providerMismatch(emailDomain, context = {}) {
+  const provider = authProviderOf(emailDomain);
+  if (!provider) return null;
+  if (!(context.pageProviders || []).includes(provider)) return `no: ${provider} email, but this page does not load ${provider}`;
+  return `no: ${provider} email does not name this site's exact name`;
 }
 
 // ---------------------------------------------------------------------------
@@ -548,15 +550,18 @@ async function findCodesForDomain(currentDomain, afterTimestamp = 0, options = {
         };
         diag.messages.push(entry);
         const context = { senderName: meta.senderName, pageProviders };
-        if (!senderMayMatch(meta.senderDomain, currentDomain, context)) continue;
+        if (!senderMayMatch(meta.senderDomain, currentDomain, context)) {
+          entry.matched = providerMismatch(meta.senderDomain, context) || 'no';
+          continue;
+        }
 
         const { subject, texts } = await getFullText(token, meta);
         const reason = matchReason(meta.senderDomain, currentDomain, subject, `${texts.plain}\n${texts.html}`, context);
         const code = reason ? extractCodeFromTexts(subject, texts, expectedLength, expectedCharset) : null;
-        entry.matched = reason || 'no';
+        entry.matched = reason || providerMismatch(meta.senderDomain, context) || 'no';
         entry.codeLength = code ? code.length : 0;
         if (code) {
-          found.push({ codes: [code], senderDomain: meta.senderDomain, subject, timestamp: meta.timestamp });
+          found.push({ codes: [code], senderDomain: meta.senderDomain, senderName: meta.senderName.slice(0, 60), subject, timestamp: meta.timestamp });
         }
       }
       return found;
@@ -566,7 +571,7 @@ async function findCodesForDomain(currentDomain, afterTimestamp = 0, options = {
     diag.stage = 'done';
     diag.result = results.length ? 'code-found'
       : diag.messagesInWindow === 0 ? 'no-recent-mail'
-      : diag.messages.some(m => m.matched !== 'no') ? 'matched-but-no-code'
+      : diag.messages.some(m => !m.matched.startsWith('no')) ? 'matched-but-no-code'
       : 'no-matching-sender';
     log('lookup', diag);
     return results;
