@@ -156,7 +156,7 @@ test('messages are fetched once and served from cache on later polls', async () 
   await ctx.findCodesForDomain('chatgpt.com');
   const urls = calls.fetch.map(c => c.url).filter(u => u.includes('/messages/openai1'));
   assert.equal(urls.length, 2);
-  assert.match(urls[0], /format=metadata&metadataHeaders=From$/);
+  assert.match(urls[0], /format=metadata&metadataHeaders=From&fields=labelIds,internalDate,payload\/headers$/);
   assert.match(urls[1], /format=full$/);
 });
 

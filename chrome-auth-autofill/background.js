@@ -382,18 +382,18 @@ let listCache = null; // { at, promise }
 function listRecentMessageIds(token) {
   const now = Date.now();
   if (listCache && now - listCache.at < LIST_MIN_INTERVAL_MS) return listCache.promise;
-  const promise = gmailGet(token, `messages?maxResults=${LIST_LIMIT}`).then(data => (data.messages || []).map(m => m.id));
+  const promise = gmailGet(token, `messages?maxResults=${LIST_LIMIT}&fields=messages/id`).then(data => (data.messages || []).map(m => m.id));
   listCache = { at: now, promise };
   promise.catch(() => { if (listCache?.promise === promise) listCache = null; });
   return promise;
 }
 
 // Step 1 for every listed message: headers only (From) plus Gmail's received
-// time and labels. No subject or body is downloaded at this stage.
+// time and labels. No subject, snippet or body is downloaded at this stage.
 async function getMessageMeta(token, messageId) {
   const cached = messageCache.get(messageId);
   if (cached) return cached;
-  const emailData = await gmailGet(token, `messages/${messageId}?format=metadata&metadataHeaders=From`);
+  const emailData = await gmailGet(token, `messages/${messageId}?format=metadata&metadataHeaders=From&fields=labelIds,internalDate,payload/headers`);
   const labels = emailData.labelIds || [];
   const meta = {
     id: messageId,

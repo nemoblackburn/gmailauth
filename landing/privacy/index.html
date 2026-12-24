@@ -82,7 +82,7 @@
       line-height: 1.7;
       margin-bottom: 16px;
     }
-    .content ul {
+    .content ul, .content ol {
       padding-left: 24px;
       margin-bottom: 16px;
     }
@@ -135,15 +135,21 @@
     <p>fromGmail is a Chrome browser extension available at <a href="https://www.fromgmail.com">www.fromgmail.com</a>. Its single purpose is to find the verification code a website has just emailed you and fill it into that website's code field.</p>
 
     <h2>Google user data we access</h2>
-    <p>fromGmail requests the <strong>gmail.readonly</strong> OAuth scope from the Google Gmail API. This grants <strong>read-only access</strong> to your Gmail messages. We use this access <strong>solely to find the verification code for the website you are signing in to</strong> &mdash; the six-digit one-time codes websites email you for two-factor authentication, sign-in, or account verification.</p>
-    <p>When it looks for a code, the extension asks the Gmail API for messages received in the <strong>last 5 minutes</strong> (up to 10 messages) and reads each message's <strong>sender address, subject, received time, and plain-text body</strong>. It does this only after you have connected Gmail, and only while a verification-code field is on the page you are viewing or when you open the fromGmail popup.</p>
+    <p>fromGmail requests the <strong>gmail.readonly</strong> OAuth scope from the Google Gmail API. This grants <strong>read-only access</strong> to your Gmail messages. We use this access <strong>solely to find the verification code for the website you are signing in to</strong> &mdash; the one-time verification codes websites email you for two-factor authentication, sign-in, or account verification.</p>
+    <p>The extension looks for a code only after you have connected Gmail, and only while a verification-code field is on the page you are viewing (in a visible tab) or when you open the fromGmail popup. Each check works in two steps:</p>
+    <ol>
+      <li>It lists your <strong>15 most recent messages</strong> and, for each one it has not already seen, reads only the <strong>sender address (From header), received time, and labels</strong>. No subject, preview or body is downloaded at this step.</li>
+      <li>Only for messages received in the <strong>last 5 minutes</strong> whose sender belongs to the website you are on (or to the same company, or is an email-delivery service that sends on behalf of websites), it downloads the message and reads its <strong>subject and text</strong> (the plain-text part and the HTML part converted to text) to find the code.</li>
+    </ol>
+    <p>Messages you sent yourself are skipped. However many tabs are waiting for a code, the message list is requested from Google at most once every 2 seconds, and a page stops checking after 5 minutes.</p>
     <p>We do not request write, send, delete, or modify access to your Gmail account. We cannot alter your emails in any way.</p>
 
     <h2>How Google user data is processed</h2>
     <ul>
       <li>Your browser talks <strong>directly to Google</strong> (the Gmail API) over HTTPS. Email data never passes through a fromGmail server &mdash; we do not have one.</li>
-      <li>The extension compares the sender and subject with the website you are on, and extracts the six-digit code from matching messages. All of this happens <strong>locally in your browser</strong>.</li>
-      <li>To avoid downloading the same message repeatedly, the extension keeps the parsed sender, subject, and code of recent messages <strong>in memory only</strong>, for at most 6 minutes. This memory is cleared when Chrome stops the extension's background worker, when you disconnect, or when you close the browser.</li>
+      <li>The extension compares the sender with the website you are on, and extracts the code from matching messages. All of this happens <strong>locally in your browser</strong>.</li>
+      <li>To avoid downloading the same message repeatedly, the extension keeps what it read from recent messages (sender, received time and, for messages it downloaded, the subject and text) <strong>in memory only</strong>, for at most 6 minutes. This memory is cleared when Chrome stops the extension's background worker, when you disconnect, or when you close the browser.</li>
+      <li>For troubleshooting, the extension also keeps a short summary of its last 10 checks <strong>in memory only</strong>: the website address, how many recent messages it saw, each message's sender domain and age, whether it matched, and the length of any code found (never the code, subject or text). You can see it under &ldquo;Not working? Show details&rdquo; in the popup. It is never sent anywhere and is cleared with the rest of memory.</li>
       <li>The code is filled into the page only when you click it (or copy it from the popup).</li>
       <li><strong>Verification codes, email content, subjects and sender information are never written to disk</strong> or to extension storage.</li>
     </ul>
@@ -201,7 +207,7 @@
     </ul>
 
     <h2>Data retention</h2>
-    <p>We hold no data, so there is nothing for us to retain. On your device, parsed email details live in memory for at most 6 minutes, and the connected flag and "Recent" list stay in local extension storage until you disconnect or remove the extension.</p>
+    <p>We hold no data, so there is nothing for us to retain. On your device, parsed email details live in memory for at most 6 minutes, the troubleshooting summary lives in memory until the background worker stops, and the connected flag and "Recent" list stay in local extension storage until you disconnect or remove the extension.</p>
 
     <h2>Data security</h2>
     <p>All communication with Google occurs over encrypted HTTPS connections. Authentication is handled by Google's OAuth 2.0 flow through Chrome's built-in identity system; fromGmail never sees your Google password. Because no data is sent to us, there is no fromGmail database that could be breached.</p>

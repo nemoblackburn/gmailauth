@@ -38,13 +38,15 @@ You can also open the popup to see the latest code for the site you're on and co
 
 PRIVATE BY DESIGN
 • Read-only: fromGmail can't send, delete or change your email.
-• Narrow: it only looks at mail from the last 5 minutes, and only while a code field is on screen or the popup is open.
-• Matched: codes are only offered on the site that sent them (or whose name appears in an email from a common sign-in email service).
+• Narrow: it checks only while a code field is on screen or the popup is open. It reads just the sender of your newest messages, and opens only mail from the site you're on that arrived in the last 5 minutes.
+• Matched: codes are only offered on the site that sent them, another site of the same company (for example microsoft.com and live.com), or a site named in an email from a common sign-in email service.
 • Local: your browser talks directly to Google. There is no fromGmail server, and codes and email content are never stored or sent anywhere.
 • No analytics, no tracking, no ads.
 • Disconnect any time from the popup. This revokes access with Google.
 
-Works with six-digit numeric codes, the most common format for email sign-in and two-factor codes.
+Works with numeric codes of 4 to 8 digits, the most common format for email sign-in and two-factor codes. Codes made of letters are not supported yet.
+
+Not working on a site? Open the popup and click "Not working? Show details" to see what fromGmail found.
 
 Privacy policy: https://www.fromgmail.com/privacy
 ```
@@ -114,19 +116,19 @@ Why `activeTab` stays: a test loading the package in Chromium showed that, witho
 
 ### Remote code
 
-> **No, I am not using remote code.** All JavaScript is bundled in the package. The popup's fonts are bundled too. The only network requests are to the Gmail API (`www.googleapis.com/gmail/v1`) and Google's OAuth revoke endpoint (`oauth2.googleapis.com/revoke`), and they fetch data, not code.
+> **No, I am not using remote code.** All JavaScript is bundled in the package. The popup's fonts are bundled too. The only network requests are to the Gmail API (`gmail.googleapis.com/gmail/v1`) and Google's OAuth revoke endpoint (`oauth2.googleapis.com/revoke`), and they fetch data, not code.
 
 ### Data usage: what the code actually does
 
 | Data | Handled? | Details from the code |
 |---|---|---|
-| Personal communications (emails) | **Yes** | `background.js` lists Gmail messages from the last 5 minutes (max 10) and reads sender, subject, date and plain-text body to find a 6-digit code. Parsed sender, subject and codes are cached in service-worker memory for up to 6 minutes. Nothing is written to disk or sent anywhere except the request to Google. |
+| Personal communications (emails) | **Yes** | `background.js` lists the 15 newest message IDs and reads only the From header, received time and labels of each (`format=metadata`, `fields` restricted). For messages from the last 5 minutes whose sender can belong to the current site, it downloads the message and reads subject and text (plain and HTML-as-text) to find a 4–8 digit code. What it read is cached in service-worker memory for up to 6 minutes. A troubleshooting summary of the last 10 checks (site, sender domains, match results, code lengths; no codes or text) is kept in memory too. Nothing is written to disk or sent anywhere except the requests to Google. |
 | Authentication information | **Yes** | The extracted one-time codes are verification codes. They are shown to the user and filled into the page only when the user clicks. They are never stored. The Google OAuth token is managed by Chrome's identity API. |
 | Website content | Read locally, not collected | `content.js` looks at input attributes, labels and nearby form text on the current page to recognise code fields. Nothing is stored or transmitted. |
 | Web history | Stored locally only | The popup's "Recent" list keeps up to 5 hostnames with timestamps in `chrome.storage.local`. It never leaves the device and is cleared on Disconnect. |
 | PII, health, financial, location, user activity | No | Not accessed. |
 
-**Owner decision needed:** the dashboard asks which data types the extension *collects*. Chrome's [user data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) says disclosure applies even when data is only processed on the device. The conservative, accurate answer is to tick **Personal communications** and **Authentication information**, and also **Website content** and **Web history** if the owner reads "handled locally" as collection. I have not ticked anything on the owner's behalf.
+**Owner decision (2026-12-23):** tick **Personal communications**, **Authentication information**, **Website content** and **Web history**. Chrome's [user data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) says disclosure applies even when data is only processed on the device.
 
 **Certifications** (all three are true of the current code; the owner must tick them):
 - I do not sell or transfer user data to third parties, outside of the approved use cases
@@ -146,12 +148,19 @@ Why `activeTab` stays: a test loading the package in Chromium showed that, witho
 
 ## Test instructions tab (for the reviewer)
 
-Reviewers need a Google account that can complete OAuth. While the consent screen is unverified or in Testing, **add the reviewer's test account as a test user** (or give them a dedicated test account in the instructions). Suggested text:
+No test account is needed: any Google account with Gmail works. Text entered in the dashboard:
 
 ```
-1. Click the fromGmail toolbar icon → Connect Gmail, and sign in with the test Google account below.
-2. Open any site that emails a 6-digit sign-in code to that account (for example github.com sign-in with email verification).
-3. When the email arrives, a fromGmail suggestion appears under the code field; click it to fill.
-4. Alternatively open the popup to see and copy the latest code.
-Test account: <owner to provide>
+fromGmail needs a Gmail account to sign in to. Any Google account works; no special test account is required.
+
+1. Click the fromGmail toolbar icon, then "Connect Gmail", and sign in with a Google account.
+   While Google's OAuth verification of the app is in progress, Google shows "Google hasn't verified this app". Click "Advanced", then "Go to fromGmail (unsafe)", then allow read-only Gmail access. The popup then shows "Connected".
+2. Open a site that emails a numeric sign-in code to that address. Two that work without an existing account or password:
+   - https://substack.com/sign-in : enter the Gmail address and press Enter.
+   - https://www.perplexity.ai : click "Sign In", enter the Gmail address and continue.
+3. Within about 15 seconds of the email arriving, a fromGmail box appears under the code field showing the code. Click it to fill the field. Nothing is filled until you click.
+4. You can also open the popup on that tab to see and copy the latest code.
+5. If no code appears, open the popup and click "Not working? Show details" to see what fromGmail checked (sender domains and match results; never codes or email text).
+
+The extension only reads Gmail; it never sends, deletes or changes mail, and it has no server.
 ```
