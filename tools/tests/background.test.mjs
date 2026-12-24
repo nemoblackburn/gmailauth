@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { FIXTURES } from './fixtures/emails.mjs';
 
 const SRC = readFileSync(new URL('../../chrome-auth-autofill/background.js', import.meta.url), 'utf8');
+const PSL_SRC = readFileSync(new URL('../../chrome-auth-autofill/psl.js', import.meta.url), 'utf8');
 const json = (v) => JSON.parse(JSON.stringify(v));
 
 export function load({ token = 'tok', messages = [], failFirst = null } = {}) {
@@ -43,6 +44,7 @@ export function load({ token = 'tok', messages = [], failFirst = null } = {}) {
     return { ok: false, status: 404, json: async () => ({}) };
   };
   const ctx = vm.createContext({ chrome, fetch, console, atob, URL, Date, Math, Promise, Set, Map, Array, Object, String, parseInt, encodeURIComponent, TextDecoder, Uint8Array, Error });
+  ctx.importScripts = (file) => { assert.equal(file, 'psl.js'); vm.runInContext(PSL_SRC, ctx); };
   vm.runInContext(SRC, ctx);
   return { ctx, calls };
 }
@@ -326,4 +328,77 @@ test('result carries the sender name so the suggestion can show who the email is
   const { res } = await lookup('app.tapestry.dev', ['providerForSite'], { pageProviders: ['dynamic'] });
   assert.equal(res[0].senderName, 'Tapestry');
   assert.equal(res[0].senderDomain, 'notifications.dynamicauth.com');
+});
+
+// --- Registrable domains (bundled Public Suffix List) ---------------------------
+
+test('PSL: unrelated sites under multi-part country endings never match each other', () => {
+  const { ctx } = load();
+  const pairs = [
+    ['mail.alphabank.com.au', 'login.betashop.com.au'],
+    ['noreply.alpha.co.jp', 'www.beta.co.jp'],
+    ['contato.alpha.com.br', 'entrar.beta.com.br'],
+    ['alerts.alpha.co.in', 'auth.beta.co.in'],
+    ['no-reply.alpha.co.za', 'secure.beta.co.za'],
+    ['mail.alpha.co.ke', 'login.beta.co.ke'],          // not on the old hand-made list
+    ['mail.alpha.com.ng', 'login.beta.com.ng'],
+    ['mail.alpha.ac.uk', 'login.beta.ac.uk'],
+    ['mail.alpha.gov.au', 'login.beta.gov.au'],
+  ];
+  for (const [sender, site] of pairs) {
+    assert.equal(ctx.matchReason(sender, site), null, `${sender} vs ${site}`);
+  }
+});
+
+test('PSL: customers of shared hosting domains never match each other', () => {
+  const { ctx } = load();
+  for (const host of ['github.io', 'vercel.app', 'pages.dev', 'netlify.app', 'web.app', 'herokuapp.com', 'firebaseapp.com', 'myshopify.com', 'blogspot.com', 'appspot.com']) {
+    assert.equal(ctx.getBaseDomain(`alice.${host}`), `alice.${host}`, host);
+    assert.equal(ctx.matchReason(`noreply.alice.${host}`, `bob.${host}`), null, host);
+    assert.equal(ctx.matchReason(`noreply.alice.${host}`, `login.alice.${host}`), 'same-domain', host);
+  }
+  // A customer site is not the hosting company.
+  assert.equal(ctx.matchReason('noreply.github.com', 'alice.github.io'), null);
+  assert.equal(ctx.matchReason('mailer.shopify.com', 'evil.myshopify.com'), null);
+  assert.equal(ctx.matchReason('aws-verification.amazon.com', 'mybucket.s3.amazonaws.com'), null);
+});
+
+test('PSL: ordinary .com, .co.uk and subdomain cases still match', () => {
+  const { ctx } = load();
+  assert.equal(ctx.getBaseDomain('accounts.example.co.uk'), 'example.co.uk');
+  assert.equal(ctx.getBaseDomain('a.b.c.example.com'), 'example.com');
+  assert.equal(ctx.getBaseDomain('example.com.'), 'example.com');
+  assert.equal(ctx.matchReason('noreply.github.com', 'github.com'), 'same-domain');
+  assert.equal(ctx.matchReason('mail.examplebank.co.uk', 'online.examplebank.co.uk'), 'same-domain');
+  assert.equal(ctx.matchReason('mail.alpha.com.au', 'secure.alpha.com.au'), 'same-domain');
+  assert.equal(ctx.matchReason('tm.openai.com', 'chatgpt.com'), 'same-company');
+  assert.equal(ctx.matchReason('accountprotection.microsoft.com', 'login.live.com'), 'same-company');
+  assert.equal(ctx.matchReason('amazon.co.uk', 'www.amazon.com'), 'same-company');
+});
+
+test('PSL: wildcard and exception rules', () => {
+  const { ctx } = load();
+  // "*.ck" with "!www.ck"; "*.kawasaki.jp" with "!city.kawasaki.jp".
+  assert.equal(ctx.getBaseDomain('shop.example.ck'), 'shop.example.ck');
+  assert.equal(ctx.getBaseDomain('www.ck'), 'www.ck');
+  assert.equal(ctx.getBaseDomain('a.www.ck'), 'www.ck');
+  assert.equal(ctx.getBaseDomain('x.city.kawasaki.jp'), 'city.kawasaki.jp');
+  assert.equal(ctx.getBaseDomain('a.b.c.kawasaki.jp'), 'b.c.kawasaki.jp');
+  // A public suffix on its own, unknown endings, IP addresses.
+  assert.equal(ctx.getBaseDomain('github.io'), 'github.io');
+  assert.equal(ctx.getBaseDomain('foo.bar.notarealtld'), 'bar.notarealtld');
+  assert.equal(ctx.getBaseDomain('192.168.1.10'), '192.168.1.10');
+  // Internationalised rules are stored as punycode, as URL parsing gives them.
+  assert.equal(ctx.getBaseDomain('shop.example.xn--p1ai'), 'example.xn--p1ai');
+  assert.match(vm.runInContext('PUBLIC_SUFFIX_LIST_VERSION', ctx), /^20\d\d-/);
+});
+
+test('user-made pages on a company domain are not the company', () => {
+  const { ctx } = load();
+  for (const site of ['sites.google.com', 'docs.google.com', 'script.google.com', 'forms.office.com']) {
+    assert.equal(ctx.matchReason('accounts.google.com', site), null, site);
+    assert.equal(ctx.matchReason('accountprotection.microsoft.com', site), null, site);
+  }
+  assert.equal(ctx.matchReason('accounts.google.com', 'accounts.google.com'), 'same-domain');
+  assert.equal(ctx.matchReason('accountprotection.microsoft.com', 'login.microsoftonline.com'), 'same-company');
 });

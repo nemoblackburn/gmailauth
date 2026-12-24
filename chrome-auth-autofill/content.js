@@ -141,12 +141,15 @@ function expectedCodeCharset(field) {
   return null;
 }
 
-// Sign-in providers whose code this page loads (Dynamic, Privy, ...). Their
-// emails come from the provider's domain, not the site's, so the background
-// only accepts such an email when the page really uses that provider.
-// Only these provider ids are sent; no other page information is.
+// Sign-in providers whose widget is on this page (Dynamic, Privy, ...).
+// Their emails come from the provider's domain, not the site's, so the
+// background only accepts such an email when the page really uses that
+// provider. Detection reads page markup only: the addresses in script, link,
+// iframe and img elements, and markers the provider's widget adds to the
+// page. It does not look at the page's network requests. Only these
+// provider ids are sent; no other page information is.
 const AUTH_PROVIDER_DOMAINS = {
-  'dynamicauth.com': 'dynamic', 'dynamic.xyz': 'dynamic',
+  'dynamicauth.com': 'dynamic', 'dynamic.xyz': 'dynamic', 'dynamic-static-assets.com': 'dynamic',
   'privy.io': 'privy',
   'stytch.com': 'stytch',
   'clerk.com': 'clerk', 'clerk.dev': 'clerk', 'clerk.accounts.dev': 'clerk',
@@ -156,20 +159,24 @@ const AUTH_PROVIDER_DOMAINS = {
   'supabase.co': 'supabase', 'supabase.io': 'supabase',
   'firebaseapp.com': 'firebase',
 };
+// Elements a provider's widget adds to the page.
+const AUTH_PROVIDER_MARKERS = {
+  dynamic: '.dynamic-shadow-dom, [data-dynamic-theme], [data-source^="dynamic-theme"]',
+};
 function detectPageProviders() {
-  const hosts = new Set();
-  const add = (url) => { try { hosts.add(new URL(url, location.href).hostname); } catch {} };
-  try { performance.getEntriesByType('resource').forEach(e => add(e.name)); } catch {}
-  document.querySelectorAll('script[src], iframe[src], link[href]').forEach(el => add(el.src || el.href));
   const found = new Set();
-  for (const host of hosts) {
+  document.querySelectorAll('script[src], link[href], iframe[src], img[src]').forEach(el => {
+    let host = '';
+    try { host = new URL(el.getAttribute('src') || el.getAttribute('href'), location.href).hostname; } catch { return; }
     for (const [domain, id] of Object.entries(AUTH_PROVIDER_DOMAINS)) {
       if (host === domain || host.endsWith(`.${domain}`)) found.add(id);
     }
+  });
+  for (const [id, selector] of Object.entries(AUTH_PROVIDER_MARKERS)) {
+    if (document.querySelector(selector)) found.add(id);
   }
   return [...found];
 }
-
 function isAuthCodeField(input) {
   if (!input || input.type === 'password' || input.type === 'email') {
     return false;

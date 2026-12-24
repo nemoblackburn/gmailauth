@@ -163,7 +163,7 @@
     <p>Both are deleted when you click Disconnect in the popup or remove the extension. Your Google sign-in token is held by Chrome's built-in identity system, not by fromGmail.</p>
 
     <h2>Website content</h2>
-    <p>To notice verification-code fields, the extension's content script runs on the pages you visit. It looks only at form inputs, their labels and nearby text to decide whether a field is a code field, and at the addresses of the scripts the page loads to recognise sign-in services embedded in the page (such as Dynamic or Privy), whose emails come from the service rather than the website. Only the name of a recognised sign-in service is passed to the extension's background worker. It does not record, store, or transmit page content or your browsing history. The address of the current website is used locally to match it against incoming emails.</p>
+    <p>To notice verification-code fields, the extension's content script runs on the pages you visit. It looks only at form inputs, their labels and nearby text to decide whether a field is a code field, and at the page's markup (the addresses of its scripts, stylesheets, images and frames, and the elements a sign-in widget adds) to recognise sign-in services embedded in the page (such as Dynamic or Privy), whose emails come from the service rather than the website. It does not look at the page's network activity. Only the name of a recognised sign-in service is passed to the extension's background worker. It does not record, store, or transmit page content or your browsing history. The address of the current website is used locally to match it against incoming emails.</p>
 
     <h2>Data collection</h2>
     <p><strong>We do not collect any of your data.</strong> Specifically:</p>

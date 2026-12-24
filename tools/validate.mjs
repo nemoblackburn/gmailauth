@@ -58,6 +58,8 @@ const ALLOWED_REMOTE = [
   'https://gmail.googleapis.com/gmail/v1',   // Gmail API (data, not code)
   'https://oauth2.googleapis.com/revoke',  // token revocation on disconnect
   'http://www.w3.org/2000/svg',            // SVG namespace, not a request
+  'https://publicsuffix.org/',             // psl.js licence/source comment, not a request
+  'https://mozilla.org/MPL/2.0/',          // psl.js licence comment, not a request
 ];
 for (const rel of PACKAGE_FILES.filter(f => /\.(js|html|css)$/.test(f))) {
   const path = join(dir, rel);

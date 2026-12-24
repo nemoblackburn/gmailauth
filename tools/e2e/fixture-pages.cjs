@@ -61,6 +61,8 @@ const PAGES = {
   // values controlled by the widget's own state, its own paste handler, and
   // the provider's script loaded on the page.
   'https://app.tapestry.dev/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
+  // Same widget recognised only by the marker Dynamic's widget adds (no provider script tag).
+  'https://app.tapestry.dev/marker': page(`<h1>Tapestry</h1><div class="dynamic-shadow-dom"><otp-widget></otp-widget></div>`, DYNAMIC_LIKE),
   'https://trytapestry.dev/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
   'https://tapestry-login.com/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
   // Look-alike of a real service: must never be offered that service's code.
@@ -212,6 +214,17 @@ function stubSource(messages) {
     const d = await diagFor('app.tapestry.dev');
     assert.equal(JSON.stringify(d.pageProviders), '["dynamic"]');
     assert.equal(d.expectedCharset, 'digits');
+    await p.close();
+  });
+
+  await run('provider recognised from its widget marker alone (no request list read)', async () => {
+    await setMail([...background, 'providerForSite']);
+    const p = await ctx.newPage();
+    await p.goto('https://app.tapestry.dev/marker');
+    await p.waitForSelector(SUGGESTION, { timeout: 10000 });
+    await p.click(`${SUGGESTION} .auth-code-button`);
+    await p.waitForTimeout(400);
+    assert.equal(await p.locator('otp-widget').evaluate(w => [...w.shadowRoot.querySelectorAll('input')].map(i => i.value).join('')), '604217');
     await p.close();
   });
 
