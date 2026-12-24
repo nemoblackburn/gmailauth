@@ -19,6 +19,20 @@ const page = (body, script = '') => `<!doctype html><html><head><meta charset="u
 <style>body{font:16px system-ui;padding:40px} input{font-size:20px;margin:4px}</style></head>
 <body>${body}<script>${script}</script></body></html>`;
 
+const DYNAMIC_LIKE = `
+  customElements.define('otp-widget', class extends HTMLElement { connectedCallback() {
+    const root = this.attachShadow({ mode: 'open' });
+    root.innerHTML = '<style>input{width:40px;height:48px;text-align:center}</style><p>Enter the code sent to your email</p><div id="row">' +
+      Array.from({ length: 6 }, (_, i) => '<input type="text" inputmode="numeric" pattern="[0-9]*" data-i="' + i + '">').join('') + '</div>';
+    const boxes = [...root.querySelectorAll('input')];
+    const state = Array(6).fill('');
+    const render = () => boxes.forEach((b, i) => { b.value = state[i]; });
+    boxes.forEach((b, i) => {
+      b.addEventListener('input', (e) => { const v = (e.target.value || '').replace(/\\D/g, '').slice(-1); state[i] = v; render(); if (v && boxes[i + 1]) boxes[i + 1].focus(); });
+      b.addEventListener('paste', (e) => { e.preventDefault(); const t = (e.clipboardData.getData('text') || '').replace(/\\D/g, '').slice(0, 6); [...t].forEach((c, j) => { state[j] = c; }); render(); window.__pasted = true; });
+    });
+  }});`;
+
 const PAGES = {
   // One input with autocomplete=one-time-code.
   'https://login.acme-example.com/verify': page(`<h1>Acme</h1><label>Enter the code we emailed you
@@ -33,11 +47,22 @@ const PAGES = {
       r.innerHTML = '<label>Verification code <input id="code" name="verification_code" maxlength="6"></label>';
     }});`),
   // Single-page app: email step first, code field rendered after pushState.
-  'https://app.usetapestry.dev/': page(`<div id="app"><input type="email" placeholder="Email"><button id="next">Continue</button></div>`, `
+  'https://app.tapestry.dev/': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><div id="app"><input type="email" placeholder="Email"><button id="next">Continue</button></div>`, `
     document.getElementById('next').onclick = () => {
       history.pushState({}, '', '/verify');
       setTimeout(() => { document.getElementById('app').innerHTML = '<p>Enter the 6-digit code</p><input id="c" name="otp" placeholder="6-digit code">'; }, 300);
     };`),
+  // Six per-character boxes for a letter code; no paste handler (typing fallback).
+  'https://www.notion.so/login': page(`<h1>Notion</h1><p>Verification code</p><div>${
+    Array.from({ length: 6 }, () => '<input class="b" maxlength="1" type="text" autocomplete="off">').join('')}</div>`),
+  // Single field for a 10-character mixed code.
+  'https://linear.app/login': page(`<h1>Linear</h1><input id="lc" type="text" placeholder="Verification code" autocomplete="one-time-code">`),
+  // Dynamic-style widget: open shadow DOM, one box per digit, no maxlength,
+  // values controlled by the widget's own state, its own paste handler, and
+  // the provider's script loaded on the page.
+  'https://app.tapestry.dev/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
+  'https://trytapestry.dev/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
+  'https://tapestry-login.com/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
   // Look-alike of a real service: must never be offered that service's code.
   'https://openai-login.example/verify': page(`<h1>Verify</h1><input id="otp" autocomplete="one-time-code" maxlength="6">`),
 };
@@ -74,9 +99,10 @@ function stubSource(messages) {
     channel: 'chromium', headless: !process.env.HEADED, viewport: { width: 1100, height: 760 },
     args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
   });
-  await ctx.route(/^https:\/\/(login\.acme-example\.com|auth\.openai\.com|shop-example\.io|app\.usetapestry\.dev|openai-login\.example)\//, (route) => {
+  await ctx.route(/^https:\/\/app\.dynamicauth\.com\//, (route) => route.fulfill({ contentType: 'text/javascript', body: '/* provider sdk stub */' }));
+  await ctx.route(/^https:\/\/(login\.acme-example\.com|auth\.openai\.com|shop-example\.io|app\.tapestry\.dev|openai-login\.example|www\.notion\.so|linear\.app|tapestry-login\.com|trytapestry\.dev)\//, (route) => {
     const u = new URL(route.request().url());
-    const key = Object.keys(PAGES).find(k => k === `${u.origin}${u.pathname}` || (k.endsWith('/') && k === `${u.origin}/`));
+    const key = PAGES[`${u.origin}${u.pathname}`] ? `${u.origin}${u.pathname}` : (PAGES[`${u.origin}/`] ? `${u.origin}/` : null);
     return key ? route.fulfill({ contentType: 'text/html', body: PAGES[key] }) : route.fulfill({ status: 404, body: '' });
   });
 
@@ -122,6 +148,7 @@ function stubSource(messages) {
     await setMail([...background, 'openai']);
     await p.waitForSelector(SUGGESTION, { timeout: 10000 });
     await p.click(`${SUGGESTION} .auth-code-button`);
+    await p.waitForTimeout(400);
     const digits = await p.$$eval('input.d', els => els.map(e => e.value).join(''));
     assert.equal(digits, '417382');
     await p.close();
@@ -140,11 +167,74 @@ function stubSource(messages) {
   await run('single-page app renders the code field after pushState; sent via delivery service', async () => {
     await setMail([...background, 'esp']);
     const p = await ctx.newPage();
-    await p.goto('https://app.usetapestry.dev/');
+    await p.goto('https://app.tapestry.dev/');
     await p.click('#next');
     await p.waitForSelector(SUGGESTION, { timeout: 10000 });
     await p.click(`${SUGGESTION} .auth-code-button`);
     assert.equal(await p.inputValue('#c'), '662190');
+    await p.close();
+  });
+
+  await run('letter code into six per-character boxes (typing fallback)', async () => {
+    await setMail([...background, 'notionLike']);
+    const p = await ctx.newPage();
+    await p.goto('https://www.notion.so/login');
+    await p.waitForSelector(SUGGESTION, { timeout: 10000 });
+    assert.equal(await p.$eval(`${SUGGESTION} .auth-code-button`, b => b.dataset.code), 'QwertZ');
+    await p.click(`${SUGGESTION} .auth-code-button`);
+    await p.waitForTimeout(400);
+    assert.equal(await p.$$eval('input.b', els => els.map(e => e.value).join('')), 'QwertZ');
+    await p.close();
+  });
+
+  await run('10-character mixed code into a single field', async () => {
+    await setMail([...background, 'linearLike', 'shipping']);
+    const p = await ctx.newPage();
+    await p.goto('https://linear.app/login');
+    await p.waitForSelector(SUGGESTION, { timeout: 10000 });
+    await p.click(`${SUGGESTION} .auth-code-button`);
+    assert.equal(await p.inputValue('#lc'), 'KQPV7RHMWD');
+    await p.close();
+  });
+
+  await run('Dynamic-style widget: provider email, shadow DOM, controlled boxes, page paste handler', async () => {
+    await setMail([...background, 'providerForSite']);
+    const p = await ctx.newPage();
+    await p.goto('https://app.tapestry.dev/login');
+    await p.waitForSelector(SUGGESTION, { timeout: 10000 }).catch(async (e) => { console.log('loader', await p.evaluate(() => !!document.getElementById('gmail-auth-autofill-loading')), 'suggestion-any', await p.evaluate(() => document.querySelectorAll('[id^=gmail-auth]').length), 'diag', JSON.stringify(await diagFor('app.tapestry.dev'))); throw e; });
+    assert.equal(await p.$(SUGGESTION) !== null, true);
+    // Nothing is filled before the click.
+    assert.equal(await p.locator('otp-widget').evaluate(w => [...w.shadowRoot.querySelectorAll('input')].map(i => i.value).join('')), '');
+    await p.click(`${SUGGESTION} .auth-code-button`);
+    await p.waitForTimeout(400);
+    assert.equal(await p.locator('otp-widget').evaluate(w => [...w.shadowRoot.querySelectorAll('input')].map(i => i.value).join('')), '604217');
+    assert.equal(await p.evaluate(() => window.__pasted === true), true); // used the page's own paste handler
+    const d = await diagFor('app.tapestry.dev');
+    assert.equal(JSON.stringify(d.pageProviders), '["dynamic"]');
+    assert.equal(d.expectedCharset, 'digits');
+    await p.close();
+  });
+
+  await run('prefix look-alike (trytapestry.dev) using the same provider is not offered the code', async () => {
+    await setMail([...background, 'providerForSite']);
+    const p = await ctx.newPage();
+    await p.goto('https://trytapestry.dev/login');
+    await p.waitForSelector('#gmail-auth-autofill-loading', { timeout: 10000 });
+    await p.waitForTimeout(4000);
+    assert.equal(await p.$(SUGGESTION), null);
+    const d = await diagFor('trytapestry.dev');
+    assert.ok(d.messages.some(m => /does not name this site's exact name/.test(m.matched)));
+    await p.close();
+  });
+
+  await run('look-alike using the same provider is not offered the code', async () => {
+    await setMail([...background, 'providerForSite']);
+    const p = await ctx.newPage();
+    await p.goto('https://tapestry-login.com/login');
+    await p.waitForSelector('#gmail-auth-autofill-loading', { timeout: 10000 });
+    await p.waitForTimeout(4000);
+    assert.equal(await p.$(SUGGESTION), null);
+    assert.equal((await diagFor('tapestry-login.com')).result, 'no-matching-sender');
     await p.close();
   });
 

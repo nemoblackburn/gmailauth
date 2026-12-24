@@ -105,29 +105,81 @@ function applyAuthState(authenticated) {
 }
 
 // Check if input field is likely an auth code field
+// Per-character code boxes ("one input per character" widgets such as
+// Dynamic's): the inputs next to `field` that together take one code.
+// Returns them in order, or null when `field` is an ordinary single field.
+function getCodeBoxes(field) {
+  if (!field) return null;
+  const textLike = (i) => !['password', 'email', 'hidden', 'checkbox', 'radio', 'submit', 'button'].includes(i.type);
+  const siblings = findSiblingInputs(field).filter(textLike);
+  let boxes = null;
+  if (field.maxLength === 1 || field.size === 1) {
+    boxes = siblings.filter(i => i.maxLength === 1 || i.size === 1);
+  } else if (field.inputMode === 'numeric' && field.type === 'text') {
+    boxes = siblings.filter(i => i.inputMode === 'numeric');
+  } else {
+    // No maxlength: recognise a row of small, equally sized boxes.
+    const width = field.getBoundingClientRect().width;
+    if (width > 0 && width <= 64) {
+      boxes = siblings.filter(i => {
+        const w = i.getBoundingClientRect().width;
+        return i.type === field.type && Math.abs(w - width) <= 8;
+      });
+    }
+  }
+  if (!boxes || boxes.length < 4 || boxes.length > 12 || !boxes.includes(field)) return null;
+  return boxes;
+}
+
+// 'digits' when the field (or its boxes) only accepts digits, else null.
+function expectedCodeCharset(field) {
+  if (!field) return null;
+  const target = getCodeBoxes(field)?.[0] || field;
+  const pattern = target.getAttribute('pattern') || '';
+  if (['numeric', 'decimal'].includes(target.inputMode) || ['number', 'tel'].includes(target.type)) return 'digits';
+  if (/^\^?(\[0-9\]|\\d)([*+]|\{\d+(,\d*)?\})\$?$/.test(pattern)) return 'digits';
+  return null;
+}
+
+// Sign-in providers whose code this page loads (Dynamic, Privy, ...). Their
+// emails come from the provider's domain, not the site's, so the background
+// only accepts such an email when the page really uses that provider.
+// Only these provider ids are sent; no other page information is.
+const AUTH_PROVIDER_DOMAINS = {
+  'dynamicauth.com': 'dynamic', 'dynamic.xyz': 'dynamic',
+  'privy.io': 'privy',
+  'stytch.com': 'stytch',
+  'clerk.com': 'clerk', 'clerk.dev': 'clerk', 'clerk.accounts.dev': 'clerk',
+  'auth0.com': 'auth0',
+  'workos.com': 'workos',
+  'magic.link': 'magic',
+  'supabase.co': 'supabase', 'supabase.io': 'supabase',
+  'firebaseapp.com': 'firebase',
+};
+function detectPageProviders() {
+  const hosts = new Set();
+  const add = (url) => { try { hosts.add(new URL(url, location.href).hostname); } catch {} };
+  try { performance.getEntriesByType('resource').forEach(e => add(e.name)); } catch {}
+  document.querySelectorAll('script[src], iframe[src], link[href]').forEach(el => add(el.src || el.href));
+  const found = new Set();
+  for (const host of hosts) {
+    for (const [domain, id] of Object.entries(AUTH_PROVIDER_DOMAINS)) {
+      if (host === domain || host.endsWith(`.${domain}`)) found.add(id);
+    }
+  }
+  return [...found];
+}
+
 function isAuthCodeField(input) {
   if (!input || input.type === 'password' || input.type === 'email') {
     return false;
   }
 
-  // Check for single-digit input pattern (common in verification codes)
-  if (input.maxLength === 1 || input.size === 1) {
-    // Look for siblings with similar pattern (6-digit code inputs)
-    const siblings = findSiblingInputs(input).filter(i => i.maxLength === 1 || i.size === 1);
-    if (siblings.length >= 4 && siblings.length <= 8) {
-      log('✓ Detected multi-digit input pattern:', siblings.length, 'fields');
-      return true;
-    }
-  }
-
-  // Check for numeric inputMode (common in OTP fields like Dynamic auth)
-  // Dynamic uses inputMode="numeric" with type="text"
-  if (input.inputMode === 'numeric' && input.type === 'text') {
-    const siblings = findSiblingInputs(input).filter(i => i.inputMode === 'numeric');
-    if (siblings.length >= 4 && siblings.length <= 8) {
-      log('✓ Detected numeric inputMode pattern:', siblings.length, 'fields');
-      return true;
-    }
+  // One input per character (common for verification codes)
+  const boxes = getCodeBoxes(input);
+  if (boxes && boxes.length <= 12) {
+    log('✓ Detected per-character code inputs:', boxes.length, 'fields');
+    return true;
   }
 
   // Check various attributes
@@ -136,7 +188,7 @@ function isAuthCodeField(input) {
     AUTH_FIELD_PATTERNS.name.test(input.name || ''),
     AUTH_FIELD_PATTERNS.placeholder.test(input.placeholder || ''),
     AUTH_FIELD_PATTERNS.autocomplete.test(input.autocomplete || ''),
-    input.maxLength >= 4 && input.maxLength <= 8,
+    input.maxLength >= 4 && input.maxLength <= 12,
     input.inputMode === 'numeric'
   ];
 
@@ -181,18 +233,13 @@ function findAuthCodeFields() {
 // email contains several.
 function expectedCodeLength(field) {
   if (!field) return 0;
-  const isSplit = field.maxLength === 1 || field.size === 1 ||
-    (field.inputMode === 'numeric' && field.type === 'text' &&
-      findSiblingInputs(field).filter(i => i.inputMode === 'numeric').length >= 4);
-  if (isSplit) {
-    const boxes = findSiblingInputs(field).filter(i => i.maxLength === 1 || i.size === 1 || i.inputMode === 'numeric').length;
-    return boxes >= 4 && boxes <= 8 ? boxes : 0;
-  }
+  const boxes = getCodeBoxes(field);
+  if (boxes) return boxes.length;
   const len = field.maxLength;
-  if (len >= 4 && len <= 8) return len;
+  if (len >= 4 && len <= 12) return len;
   const hint = `${field.placeholder || ''} ${field.getAttribute('aria-label') || ''} ${field.labels?.[0]?.textContent || ''}`;
   const words = { four: 4, five: 5, six: 6, seven: 7, eight: 8 };
-  const m = hint.match(/\b(4|5|6|7|8|four|five|six|seven|eight)[- ]digit/i);
+  const m = hint.match(/\b(4|5|6|7|8|9|10|four|five|six|seven|eight)[- ](digit|character|char|letter)/i);
   return m ? (Number(m[1]) || words[m[1].toLowerCase()]) : 0;
 }
 
@@ -282,7 +329,7 @@ function showAutofillSuggestion(field, codeData) {
       `).join('')}
     </div>
     <div class="auth-suggestion-info">
-      ${escapeHtml(mostRecentCode.senderDomain || '')}
+      ${escapeHtml([mostRecentCode.senderName, mostRecentCode.senderDomain].filter(Boolean).join(' · '))}
     </div>
   `;
 
@@ -319,40 +366,48 @@ function removeAutofillSuggestion() {
 }
 
 // Fill the code into the field
-function fillCode(field, code) {
-  // Check if this is a multi-input pattern (single-digit or numeric inputMode)
-  const isMultiInput = field.maxLength === 1 || field.size === 1 ||
-    (field.inputMode === 'numeric' && field.type === 'text');
+// Sets a value the way typing does, so framework-controlled inputs (React,
+// Vue, ...) see the change.
+function setInputValue(input, value) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  setter.call(input, value);
+  input.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: value }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
 
-  if (isMultiInput) {
-    // Find sibling inputs (works with Shadow DOM too)
-    let siblings = findSiblingInputs(field);
+const boxesHold = (boxes, code) => boxes.slice(0, code.length).map(b => b.value).join('') === code;
 
-    // Filter to only similar inputs
-    if (field.maxLength === 1 || field.size === 1) {
-      siblings = siblings.filter(i => i.maxLength === 1 || i.size === 1);
-    } else if (field.inputMode === 'numeric') {
-      siblings = siblings.filter(i => i.inputMode === 'numeric');
-    }
-
-    if (siblings.length >= code.length) {
-      // Fill each digit into separate inputs
-      for (let i = 0; i < code.length && i < siblings.length; i++) {
-        siblings[i].value = code[i];
-        siblings[i].dispatchEvent(new Event('input', { bubbles: true }));
-        siblings[i].dispatchEvent(new Event('change', { bubbles: true }));
+// Fills `code` into the field. Only ever called from a click on the
+// suggestion. For per-character boxes it first offers the code to the page's
+// own paste handling (as if the user pasted it), then falls back to typing
+// one character per box, and checks the boxes ended up holding the code.
+async function fillCode(field, code) {
+  const boxes = getCodeBoxes(field);
+  if (boxes && boxes.length >= code.length) {
+    const first = boxes[0];
+    first.focus();
+    try {
+      const data = new DataTransfer();
+      data.setData('text/plain', code);
+      first.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true, composed: true }));
+    } catch {}
+    await new Promise(r => setTimeout(r, 60));
+    if (!boxesHold(boxes, code)) {
+      for (let i = 0; i < code.length; i++) {
+        boxes[i].focus();
+        boxes[i].dispatchEvent(new KeyboardEvent('keydown', { key: code[i], bubbles: true, composed: true }));
+        setInputValue(boxes[i], code[i]);
+        boxes[i].dispatchEvent(new KeyboardEvent('keyup', { key: code[i], bubbles: true, composed: true }));
+        await new Promise(r => setTimeout(r, 15));
       }
-      siblings[code.length - 1].focus();
-      log('✓ Filled code into multi-digit inputs');
-      return;
     }
+    log(boxesHold(boxes, code) ? '✓ Filled code into per-character inputs' : '⚠️ Per-character inputs did not take the code');
+    return;
   }
 
   // Standard single-field fill
-  field.value = code;
-  field.dispatchEvent(new Event('input', { bubbles: true }));
-  field.dispatchEvent(new Event('change', { bubbles: true }));
   field.focus();
+  setInputValue(field, code);
 }
 
 function getCompletedCode(field) {
@@ -360,36 +415,18 @@ function getCompletedCode(field) {
     return null;
   }
 
-  const isMultiInput = field.maxLength === 1 || field.size === 1 ||
-    (field.inputMode === 'numeric' && field.type === 'text');
-
-  if (isMultiInput) {
-    let siblings = findSiblingInputs(field);
-
-    if (field.maxLength === 1 || field.size === 1) {
-      siblings = siblings.filter(i => i.maxLength === 1 || i.size === 1);
-    } else if (field.inputMode === 'numeric') {
-      siblings = siblings.filter(i => i.inputMode === 'numeric');
-    }
-
-    if (siblings.length < 4 || siblings.length > 8) {
-      return null;
-    }
-
-    const digits = siblings.map(input => (input.value || '').trim());
-    if (digits.every(value => /^\d$/.test(value))) {
-      return digits.join('');
-    }
-
-    return null;
+  const boxes = getCodeBoxes(field);
+  if (boxes) {
+    const chars = boxes.map(input => (input.value || '').trim());
+    return chars.every(value => /^[A-Za-z0-9]$/.test(value)) ? chars.join('') : null;
   }
 
   const value = (field.value || '').trim();
-  if (!/^\d{4,8}$/.test(value)) {
+  if (!/^[A-Za-z0-9]{4,12}$/.test(value)) {
     return null;
   }
 
-  if (field.maxLength > 0 && value.length < Math.min(field.maxLength, 8)) {
+  if (field.maxLength > 0 && value.length < Math.min(field.maxLength, 12)) {
     return null;
   }
 
@@ -402,7 +439,7 @@ function maybeHandleCompletedCode(field, source = 'field input') {
     return;
   }
 
-  suppressAutofill(`${source}: ${completedCode.length}-digit code entered`);
+  suppressAutofill(`${source}: ${completedCode.length}-character code entered`);
 }
 
 // Check for codes when field is focused
@@ -429,7 +466,9 @@ async function onFieldFocus(field, { showLoading = false } = {}) {
       action: 'findCodes',
       domain: currentDomain,
       afterTimestamp: Date.now() - 5 * 60 * 1000,
-      expectedLength: expectedCodeLength(field)
+      expectedLength: expectedCodeLength(field),
+      expectedCharset: expectedCodeCharset(field),
+      pageProviders: detectPageProviders()
     });
 
     log('📬 Response from background:', response);

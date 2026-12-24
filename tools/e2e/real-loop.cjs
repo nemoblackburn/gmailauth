@@ -47,8 +47,10 @@ const SITES = {
   notion: { senders: ['notion.so', 'notion.com', 'makenotion.com'], drive: flow({ url: 'https://www.notion.so/login', submit: /^continue$/i }) },
   substack: { senders: ['substack.com'], drive: flow({ url: 'https://substack.com/sign-in' }) },
   canva: { senders: ['canva.com'], drive: flow({ url: 'https://www.canva.com/login', pre: [/continue with email/i], submit: /^continue$/i }) },
-  linear: { senders: ['linear.app'], drive: flow({ url: 'https://linear.app/login', pre: [/continue with email/i] }) },
+  linear: { senders: ['linear.app'], drive: flow({ url: 'https://linear.app/login', pre: [/continue with email/i], then: [/enter code manually/i] }) },
   perplexity: { senders: ['perplexity.ai'], drive: flow({ url: 'https://www.perplexity.ai/', pre: [/^sign in$/i] }) },
+  dynamic: { senders: ['dynamic.xyz', 'dynamicauth.com', 'dynamic.dev'], drive: flow({ url: 'https://playground.dynamic.xyz/' }) },
+  tapestry: { senders: ['dynamic.xyz', 'dynamicauth.com', 'usetapestry.dev'], drive: flow({ url: 'https://app.usetapestry.dev/' }) },
   reddit: { senders: ['reddit.com', 'redditmail.com'], drive: flow({ url: 'https://www.reddit.com/login/' }) },
   openai: {
     senders: ['openai.com', 'chatgpt.com'],
@@ -120,7 +122,22 @@ function patchSource(token, senders) {
   const t0 = Date.now();
   await SITES[site].drive(page);
   await page.waitForTimeout(8000);
-  const after = await page.evaluate(() => (document.body?.innerText || '').replace(/\d/g, '#').replace(/\S+@\S+/g, '<email>').slice(0, 400)).catch(() => '');
+  // Page text for debugging, with addresses, fromGmail's own UI and anything code-like removed.
+  const after = await page.evaluate(() => {
+    const clone = document.body.cloneNode(true);
+    clone.querySelectorAll('[id^=gmail-auth-autofill]').forEach(el => el.remove());
+    return (clone.innerText || '').replace(/\S+@\S+/g, '<email>')
+      .replace(/\b(?=[A-Za-z0-9-]*\d)[A-Za-z0-9-]{4,}\b|\b[A-Za-z]*[A-Z][A-Za-z]*[A-Z][A-Za-z]*\b/g, '<masked>').slice(0, 400);
+  }).catch(() => '');
+  // Structure of the code-entry UI (attributes only, no values).
+  const fields = await page.evaluate(() => {
+    const out = [];
+    const walk = (root, d) => { root.querySelectorAll('input').forEach(i => { if (i.offsetParent || i.getClientRects().length) out.push(`${'>'.repeat(d)}${i.type}|name=${i.name}|ph=${i.placeholder}|ac=${i.autocomplete}|ml=${i.maxLength}|im=${i.inputMode}|pat=${i.pattern}|aria=${i.getAttribute('aria-label') || ''}`); });
+      root.querySelectorAll('*').forEach(el => el.shadowRoot && walk(el.shadowRoot, d + 1)); };
+    walk(document, 0);
+    return { iframes: [...document.querySelectorAll('iframe')].map(f => new URL(f.src || 'about:blank', location.href).hostname), inputs: out };
+  }).catch(() => null);
+  console.log('code UI:', JSON.stringify(fields));
   console.log('after sign-in step:', page.url().split('?')[0], '|', after.replace(/\s+/g, ' '));
 
   // Wait for the extension's suggestion (or time out) while the code email arrives.
@@ -132,32 +149,61 @@ function patchSource(token, senders) {
       const host = document.querySelector('[data-fromgmail-ui]');
       const offered = !!document.getElementById('gmail-auth-autofill-suggestion') || (host && host.getAttribute('data-fromgmail-ui') === 'suggestion');
       const loading = !!document.getElementById('gmail-auth-autofill-loading') || (host && host.getAttribute('data-fromgmail-ui') === 'loading');
-      return { offered, loading, url: location.origin + location.pathname };
+      return { offered, loading, visibility: document.visibilityState, url: location.origin + location.pathname };
     }).catch(() => ({}));
     if (s.offered) {
-      // Check the offered code against the site's newest email, printing only true/false.
+      const offeredAfter = Math.round((Date.now() - t0) / 1000);
+      console.log('code offered after', offeredAfter, 's on', s.url);
+      state = 'offered';
       const offered = await page.$$eval('#gmail-auth-autofill-suggestion .auth-code-button', bs => bs.map(b => b.dataset.code)).catch(() => []);
+      if (process.env.FILL) {
+        // Hold every request from the page first (never sent), so an
+        // auto-submitting widget cannot sign in; then click the suggestion and
+        // read the field(s) back.
+        await page.route('**/*', () => {});
+        await page.click('#gmail-auth-autofill-suggestion .auth-code-button');
+        const read = () => page.evaluate(() => {
+          const out = [];
+          const walk = (root) => { root.querySelectorAll('input').forEach(i => { if (i.getClientRects().length && i.type !== 'email' && i.type !== 'hidden') out.push(i.value); }); root.querySelectorAll('*').forEach(el => el.shadowRoot && walk(el.shadowRoot)); };
+          walk(document);
+          return out.join('');
+        });
+        await page.waitForTimeout(250);
+        const early = await read();
+        await page.waitForTimeout(1500);
+        const late = await read();
+        console.log('filled on click; field(s) hold the offered code after 0.25 s:', early.includes(offered[0]), '| after 1.75 s:', late.includes(offered[0]));
+      }
+      // Check the newest offered code against the site's newest email (once
+      // Gmail search has indexed it), printing only true/false.
       const q = encodeURIComponent(`(${SITES[site].senders.map(d => `from:${d}`).join(' OR ')}) newer_than:1d`);
       const api = (p) => fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${p}`, { headers: { Authorization: `Bearer ${TOKEN}` } }).then(r => r.json());
-      const list = await api(`messages?maxResults=1&q=${q}`);
-      const msg = list.messages ? await api(`messages/${list.messages[0].id}?format=full`) : null;
+      let msg = null;
+      for (let i = 0; i < 60 && !msg; i++) {
+        const list = await api(`messages?maxResults=1&q=${q}`);
+        const m = list.messages ? await api(`messages/${list.messages[0].id}?format=full`) : null;
+        if (m && Number(m.internalDate) >= t0 - 5000) msg = m; else await new Promise(r => setTimeout(r, 3000));
+      }
       const raw = msg ? JSON.stringify(msg.payload) : '';
       const decoded = [...raw.matchAll(/"data":"([^"]+)"/g)].map(m => Buffer.from(m[1], 'base64url').toString('utf8')).join(' ');
       const subject = msg?.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '';
-      console.log('offered code appears in the newest email from the site:', offered.length > 0 && offered.every(c => (subject + ' ' + decoded).replace(/[\s-]/g, '').includes(c)));
-      state = 'offered'; console.log('code offered after', Math.round((Date.now() - t0) / 1000), 's on', s.url); break; }
-    if (Math.round((Date.now() - t0) / 1000) % 20 < 2) console.log('waiting…', JSON.stringify(s));
+      console.log(msg ? `newest offered code appears in the newest email from the site: ${offered.length > 0 && (subject + ' ' + decoded).replace(/[\s-]/g, '').includes(offered[0])}` : 'newest email not yet indexed by Gmail search; code check skipped');
+      break;
+    }
+    if (Math.round((Date.now() - t0) / 1000) % 10 < 2) console.log('waiting…', JSON.stringify(s));
   }
   // Diagnostics snapshot from the background worker (no codes, no subjects).
   const diag = await ctx.serviceWorkers()[0].evaluate(() => globalThis.fromgmailDiagnostics ? globalThis.fromgmailDiagnostics() : null).catch(() => null);
   if (diag) console.log('diagnostics', JSON.stringify(diag));
   // Mask digits before screenshot so no real code is saved.
   await page.evaluate(() => {
-    const scrub = (t) => t.replace(/[\w.+-]+@[\w.-]+/g, 'user@example.test').replace(/\d/g, '•');
+    const scrub = (t) => t.replace(/[\w.+-]+@[\w.-]+/g, 'user@example.test').replace(/[A-Za-z0-9]/g, (c, i, str) => /\d/.test(c) ? '•' : c)
+      .replace(/\b(?=\w*[A-Z]\w*[A-Z])\w{4,12}\b/g, m => '•'.repeat(m.length));
     const mask = (root) => root.querySelectorAll('*').forEach(el => el.childNodes.forEach(n => { if (n.nodeType === 3) n.textContent = scrub(n.textContent); }));
+    document.querySelectorAll('.auth-code-button').forEach(b => { b.textContent = '•'.repeat((b.dataset.code || '').length || 6); });
     mask(document); document.querySelectorAll('input').forEach(i => { if (/\d/.test(i.value)) i.value = i.value.replace(/\d/g, '•'); });
   }).catch(() => {});
-  await page.screenshot({ path: path.join(outDir, `${site}-${state}.png`) });
+  if (!(process.env.FILL && state === 'offered')) await page.screenshot({ path: path.join(outDir, `${site}-${state}.png`) });
   console.log('RESULT', site, state);
   clearInterval(keep);
   await ctx.close();

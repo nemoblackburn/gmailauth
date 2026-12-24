@@ -50,7 +50,7 @@ export function load({ token = 'tok', messages = [], failFirst = null } = {}) {
 const send = (calls, msg) => new Promise((resolve) => calls.listener(msg, {}, resolve));
 const lookup = async (site, fixtures, opts = {}) => {
   const { ctx, calls } = load({ messages: fixtures.map(f => FIXTURES[f]()), ...opts });
-  const res = await send(calls, { action: 'findCodes', domain: site, afterTimestamp: Date.now() - 300000, expectedLength: opts.expectedLength || 0 });
+  const res = await send(calls, { action: 'findCodes', domain: site, afterTimestamp: Date.now() - 300000, expectedLength: opts.expectedLength || 0, expectedCharset: opts.expectedCharset || null, pageProviders: opts.pageProviders || [] });
   return { res: json(res), ctx, calls };
 };
 const codesOf = (res) => res.map(r => r.codes[0]);
@@ -108,8 +108,23 @@ test('matchReason: same site, same company, sending services, and rejections', (
   assert.equal(m('mail.anthropic.com', 'claude.ai'), 'same-company');
   assert.equal(m('mail.examplebank.co.uk', 'online.examplebank.co.uk'), 'same-domain');
   assert.equal(m('mail.otherbank.co.uk', 'online.examplebank.co.uk'), null);
-  assert.equal(m('mail.dynamicauth.com', 'app.usetapestry.dev', 'Your Tapestry code'), 'sending-service-names-brand');
-  assert.equal(m('mail.dynamicauth.com', 'app.usetapestry.dev', 'Your Other code'), null);
+  // Embedded sign-in provider: only when the page loads it and the email names the brand.
+  const onPage = { pageProviders: ['dynamic'], senderName: 'Tapestry' };
+  assert.equal(ctx.matchReason('notifications.dynamicauth.com', 'app.tapestry.dev', 'Tapestry login code', '', onPage), 'provider-on-page-names-brand');
+  assert.equal(ctx.matchReason('notifications.dynamicauth.com', 'app.tapestry.dev', 'Tapestry login code', '', { senderName: 'Tapestry' }), null);
+  assert.equal(ctx.matchReason('notifications.dynamicauth.com', 'app.tapestry.dev', 'Other login code', '', { pageProviders: ['dynamic'], senderName: 'Other' }), null);
+  // Strict: the page's registrable label must be named exactly. Prefix,
+  // suffix and hyphen look-alikes embedding the same provider never match.
+  for (const lookalike of ['trytapestry.dev', 'usetapestry.dev', 'gettapestry.com', 'tapestryapp.dev', 'tapestryhq.com', 'tapestry-login.com', 'login-tapestry.com', 'tapestry.dev.evil.example']) {
+    assert.equal(ctx.matchReason('notifications.dynamicauth.com', lookalike, 'Tapestry login code', '', onPage), null, lookalike);
+  }
+  // Known residual case: the same label under another top-level domain.
+  assert.equal(ctx.matchReason('notifications.dynamicauth.com', 'tapestry.xyz', 'Tapestry login code', '', onPage), 'provider-on-page-names-brand');
+  // Provider email that names the site's full domain matches even without page evidence.
+  assert.equal(ctx.matchReason('auth.privy.io', 'app.tapestry.dev', 'Code', 'Sign in to tapestry.dev', {}), 'provider-names-site-domain');
+  // Mail transport: only with the site's full domain in the email.
+  assert.equal(m('em123.sendgrid.net', 'shop-example.io', 'Your code', 'Sign in at shop-example.io'), 'mail-service-names-site-domain');
+  assert.equal(m('em123.sendgrid.net', 'shop-example.io', 'Your Shop code', 'Sign in to Shop'), null);
   // Look-alike sites never receive a real company's codes.
   assert.equal(m('tm.openai.com', 'openai.example'), null);
   assert.equal(m('noreply.github.com', 'github.xyz'), null);
@@ -131,7 +146,7 @@ test('finds the right email among unrelated recent mail', async () => {
   const expect = {
     'acme-example.com': ['582916'],
     'shop-example.io': ['731904'],
-    'app.usetapestry.dev': ['662190'],
+    'app.tapestry.dev': [],
     'online.examplebank.co.uk': ['306175'],
     'cloud-example.dev': ['40718259'],
     'tienda-example.es': ['284615'],
@@ -164,8 +179,8 @@ test('only headers are fetched for mail that cannot be from the site', async () 
   const { res, calls } = await lookup('chatgpt.com', ['newsletter', 'personal', 'espOther', 'htmlOnly', 'split', 'openai', 'esp']);
   assert.deepEqual(codesOf(res), ['417382']);
   const full = calls.fetch.map(c => new URL(c.url)).filter(u => u.searchParams.get('format') === 'full').map(u => u.pathname.split('/').pop());
-  // openai1 (same company) and the two delivery-service emails (may name the site); nothing else.
-  assert.deepEqual(full.sort(), ['esp1', 'esp2', 'openai1']);
+  // Only openai1 (same company). Provider mail (esp1, esp2) is not opened: the page loads no provider.
+  assert.deepEqual(full.sort(), ['openai1']);
   const meta = calls.fetch.map(c => new URL(c.url)).filter(u => u.searchParams.get('format') === 'metadata');
   assert.ok(meta.every(u => JSON.stringify(u.searchParams.getAll('metadataHeaders')) === '["From"]'));
 });
@@ -250,4 +265,65 @@ test('accepts the object form of getAuthToken results', async () => {
   vm.runInContext('chrome', ctx).identity.getAuthToken = (o, cb) => orig(o, (t) => cb({ token: t, grantedScopes: [] }));
   assert.deepEqual(codesOf(json(await ctx.findCodesForDomain('chatgpt.com'))), ['417382']);
   assert.ok(calls.fetch.length > 0);
+});
+
+// --- Embedded sign-in providers and letter codes -------------------------------
+
+test('provider-sent code is offered only on a page that loads that provider', async () => {
+  assert.deepEqual(codesOf((await lookup('app.tapestry.dev', ['providerForSite'], { pageProviders: ['dynamic'] })).res), ['604217']);
+  assert.deepEqual(codesOf((await lookup('app.tapestry.dev', ['providerForSite'], { pageProviders: [] })).res), []);
+  assert.deepEqual(codesOf((await lookup('app.tapestry.dev', ['providerForSite'], { pageProviders: ['privy'] })).res), []);
+  assert.deepEqual(codesOf((await lookup('tapestry-login.com', ['providerForSite'], { pageProviders: ['dynamic'] })).res), []);
+  assert.deepEqual(codesOf((await lookup('trytapestry.dev', ['providerForSite'], { pageProviders: ['dynamic'] })).res), []);
+  assert.deepEqual(codesOf((await lookup('tapestryapp.dev', ['providerForSite'], { pageProviders: ['dynamic'] })).res), []);
+  // Unknown provider ids from the page are ignored.
+  const { calls } = await lookup('app.tapestry.dev', ['providerForSite'], { pageProviders: ['evil'] });
+  assert.equal((await send(calls, { action: 'getDiagnostics', domain: 'app.tapestry.dev' })).pageProviders.length, 0);
+});
+
+test('letter codes: Notion- and Linear-style codes are found', async () => {
+  assert.deepEqual(codesOf((await lookup('www.notion.so', ['notionLike'])).res), ['QwertZ']);
+  assert.deepEqual(codesOf((await lookup('linear.app', ['linearLike'])).res), ['KQPV7RHMWD']);
+  assert.deepEqual(codesOf((await lookup('linear.app', ['linearLike'], { expectedLength: 10 })).res), ['KQPV7RHMWD']);
+});
+
+test('letter codes are not offered to a digits-only field', async () => {
+  assert.deepEqual(codesOf((await lookup('www.notion.so', ['notionLike'], { expectedCharset: 'digits' })).res), []);
+});
+
+test('ordinary words, names, references and tracking IDs are not offered as codes', async () => {
+  const { ctx } = load();
+  const none = [
+    ['Your order has shipped', 'Hi Jordan Smith,\nOrder Reference: AB12CD34EF\nTracking: 1Z999AA10123456784\nThanks for shopping with ACME!'],
+    ['New sign-in to your account', 'IMPORTANT: A new login to your ACME account was detected. No ACTION is REQUIRED.'],
+    ['Verify your email', 'Hello Alexander, please verify your email for Northwind. Welcome aboard!'],
+    ['Security alert', 'Your verification settings changed on MacBook-Pro. Reference: INC-48213.'],
+    ['Your code', 'Parcel RR123456785GB is on its way. Confirmation number: XK29PL.'],
+    ['Login code', 'Visit https://example.test/login/AbCdEf12 to continue.'],
+  ];
+  for (const [subject, body] of none) assert.equal(ctx.extractCode(subject, body), null, `${subject} / ${body}`);
+  assert.deepEqual(codesOf((await lookup('shop-example.io', ['shipping'])).res), []);
+  assert.deepEqual(codesOf((await lookup('acme-example.com', ['noticeOnly'])).res), []);
+});
+
+test('digit codes still win over nearby letter tokens', () => {
+  const { ctx } = load();
+  assert.equal(ctx.extractCode('Your ACME code', 'Your ACME verification code is 482913. Ref XK29PL.'), '482913');
+  assert.equal(ctx.extractCode('Sign in', 'Use code: A7K2QX to sign in to Northwind.'), 'A7K2QX');
+});
+
+test('diagnostics say why a provider email was not matched', async () => {
+  const notLoaded = await lookup('app.tapestry.dev', ['providerForSite'], { pageProviders: [] });
+  const d1 = await send(notLoaded.calls, { action: 'getDiagnostics', domain: 'app.tapestry.dev' });
+  assert.match(d1.messages[0].matched, /this page does not load dynamic/);
+  const lookalike = await lookup('trytapestry.dev', ['providerForSite'], { pageProviders: ['dynamic'] });
+  const d2 = await send(lookalike.calls, { action: 'getDiagnostics', domain: 'trytapestry.dev' });
+  assert.match(d2.messages[0].matched, /does not name this site's exact name/);
+  assert.equal(JSON.stringify(d2).includes('604217'), false);
+});
+
+test('result carries the sender name so the suggestion can show who the email is from', async () => {
+  const { res } = await lookup('app.tapestry.dev', ['providerForSite'], { pageProviders: ['dynamic'] });
+  assert.equal(res[0].senderName, 'Tapestry');
+  assert.equal(res[0].senderDomain, 'notifications.dynamicauth.com');
 });

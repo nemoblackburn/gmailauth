@@ -99,6 +99,43 @@ export const FIXTURES = {
     plain: 'Your security code is 40718259. Reference 2026-0412.',
   }),
 
+  // Letter code on its own line, Notion-style (six mixed-case letters).
+  notionLike: () => message({
+    id: 'letters1', from: 'Notion Team <notify@updates.notion.com>',
+    subject: 'Your temporary Notion login code',
+    plain: 'QwertZ\n\nEnter this temporary login code to sign in. If you didn’t request this code, you can safely ignore it.',
+    html: '<p>Login to Notion</p><p style="font-size:24px">QwertZ</p><p>Enter this temporary login code to sign in.</p><p>Notion Labs, Inc., 2300 Harrison St</p>',
+  }),
+
+  // Ten-character mixed code after "manually:", Linear-style.
+  linearLike: () => message({
+    id: 'letters2', from: 'Linear <notifications@linear.app>',
+    subject: 'Login for Linear',
+    plain: 'To login to Linear, please click this link <https://linear.app/auth/x>\nIf you can\'t click the link, you can also enter this verification code manually: KQPV7RHMWD',
+  }),
+
+  // Embedded sign-in provider sending for a site (Dynamic-style); the email
+  // names only the project ("Tapestry"), never a domain.
+  providerForSite: () => message({
+    id: 'prov1', from: 'Tapestry <noreply@notifications.dynamicauth.com>',
+    subject: 'Tapestry login code',
+    plain: 'Tapestry\nEnter the code below on the login screen to continue:\n\n604217\n\nPowered by Dynamic',
+  }),
+
+  // Shipping notice: tracking ID, order reference, names. No code.
+  shipping: () => message({
+    id: 'ship1', from: 'Shop <orders@shop-example.io>',
+    subject: 'Your order has shipped',
+    plain: 'Hi Jordan Smith,\nOrder Reference: AB12CD34EF\nTracking: 1Z999AA10123456784\nCarrier: UPS. Confirmation number: XK29PL. Thanks for shopping with ACME!',
+  }),
+
+  // Ordinary sign-in notice with capitalised words and acronyms but no code.
+  noticeOnly: () => message({
+    id: 'notice1', from: 'Security <security@acme-example.com>',
+    subject: 'New sign-in to your account',
+    plain: 'IMPORTANT: A new login to your ACME account was detected from Chrome on macOS. If this was you, no ACTION is REQUIRED. Visit Security Settings to review.',
+  }),
+
   // UTF-8 subject/body (non-ASCII text around the code).
   utf8: () => message({
     id: 'utf8', from: 'Tienda <hola@tienda-example.es>',

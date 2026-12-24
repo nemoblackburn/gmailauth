@@ -56,6 +56,7 @@ function showState(name) {
 }
 
 function renderCodeDigits(code) {
+  codeDigits.classList.toggle('long', code.length > 7);
   codeDigits.innerHTML = code.split('').map(d =>
     `<div class="code-digit">${escapeHtml(d)}</div>`
   ).join('');
@@ -121,7 +122,7 @@ async function checkStatus() {
         currentCode = { code: latest.codes[0], tabId: tab.id };
 
         renderCodeDigits(latest.codes[0]);
-        codeSource.textContent = `Code from ${latest.senderDomain || 'Gmail'}`;
+        codeSource.textContent = `Code from ${[latest.senderName, latest.senderDomain].filter(Boolean).join(' · ') || 'Gmail'}`;
         codeTime.textContent = timeAgo(latest.timestamp);
         codeEmailFrom.textContent = latest.senderDomain || '';
         codeEmailSnippet.textContent = latest.subject || '';
@@ -274,7 +275,7 @@ chrome.storage.local.get('authCached', (result) => {
 const DIAG_HINTS = {
   'not-connected': "Gmail isn't connected, or Google's sign-in expired. Click Connected → Disconnect, then Connect Gmail again.",
   'no-recent-mail': 'No email has arrived in the last 5 minutes. Request a new code on the site, then open this again.',
-  'no-matching-sender': "Emails arrived, but none is from this site's domain. If the code email is listed below under another domain, fromGmail doesn't yet know that domain belongs to this site. Copy the details and report it.",
+  'no-matching-sender': "Emails arrived, but none is from this site's domain. If the code email is listed below under another domain, fromGmail doesn't know that domain belongs to this site. For sign-in services such as Dynamic, the email must name this site's exact name; that rule protects you from look-alike sites. Copy the details and report it.",
   'matched-but-no-code': 'An email from this site arrived, but no code could be found in it. Copy the details and report it.',
   'code-found': 'A code was found. If it did not appear under the field, click into the code field once.',
 };
@@ -298,7 +299,7 @@ function renderDiagnostics(d) {
   const list = add('ul', 'diag-msgs', '');
   d.messages.forEach(m => {
     const li = document.createElement('li');
-    li.textContent = `${m.sender} · ${m.ageSeconds}s ago · match: ${m.matched} · code: ${m.codeLength ? `${m.codeLength} digits` : 'none'}`;
+    li.textContent = `${m.sender} · ${m.ageSeconds}s ago · match: ${m.matched} · code: ${m.codeLength ? `${m.codeLength} characters` : 'none'}`;
     list.appendChild(li);
   });
   add('div', 'diag-hint', DIAG_HINTS[d.result] || "Google returned an error. Click Connected → Disconnect, then Connect Gmail again.");
