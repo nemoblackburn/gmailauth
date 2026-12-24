@@ -7,6 +7,7 @@ export const PACKAGE_FILES = [
   'manifest.json',
   'background.js',
   'psl.js',
+  'channel.js',
   'content.js',
   'popup.html',
   'popup.js',

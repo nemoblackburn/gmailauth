@@ -250,6 +250,92 @@ function expectedCodeLength(field) {
   return m ? (Number(m[1]) || words[m[1].toLowerCase()]) : 0;
 }
 
+// ---------------------------------------------------------------------------
+// Codes sent by text message or made by an authenticator app
+//
+// When the words next to the field clearly say the code went by SMS or comes
+// from an authenticator app (see channel.js), the code can't be in Gmail:
+// fromGmail shows nothing for that field and makes no Gmail request.
+
+const NEARBY_TEXT_LIMIT = 2500;
+// Links and buttons offer other ways ("Text me instead"); they don't say how
+// this code was sent.
+const NOT_PAGE_WORDS = 'a, button, [role="button"], [role="link"], option, select, script, style, noscript, template, textarea, #gmail-auth-autofill-loading, #gmail-auth-autofill-suggestion';
+
+function parentAcrossShadow(el) {
+  return el.parentElement || (el.getRootNode?.() instanceof ShadowRoot ? el.getRootNode().host : null);
+}
+
+// Readable text inside `root` (including open shadow roots), without links,
+// buttons and hidden elements. Stops soon after `limit` characters.
+function readableText(root, limit) {
+  const parts = [];
+  let length = 0;
+  const visit = (node) => {
+    for (let child = node.firstChild; child && length <= limit; child = child.nextSibling) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const t = child.nodeValue.trim();
+        if (t) { parts.push(t); length += t.length + 1; }
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        if (child.matches(NOT_PAGE_WORDS)) continue;
+        if (child.checkVisibility && !child.checkVisibility()) continue;
+        if (child.shadowRoot) visit(child.shadowRoot);
+        visit(child);
+      }
+    }
+  };
+  if (root.shadowRoot) visit(root.shadowRoot);
+  visit(root);
+  return parts.join(' ').replace(/\s+/g, ' ');
+}
+
+// The field's own label and description, plus the text of the largest
+// element around it that stays under NEARBY_TEXT_LIMIT characters: usually
+// the sign-in card's heading, instructions and the masked email or phone.
+function nearbyText(field) {
+  const own = [field.getAttribute('aria-label'), field.placeholder, field.labels?.[0]?.textContent];
+  for (const attr of ['aria-describedby', 'aria-labelledby']) {
+    for (const id of (field.getAttribute(attr) || '').split(/\s+/).filter(Boolean)) {
+      own.push(field.getRootNode().getElementById?.(id)?.textContent);
+    }
+  }
+  let around = '';
+  for (let el = parentAcrossShadow(field); el && el !== document.documentElement; el = parentAcrossShadow(el)) {
+    const t = readableText(el, NEARBY_TEXT_LIMIT);
+    if (t.length > NEARBY_TEXT_LIMIT) break;
+    around = t;
+  }
+  return `${own.filter(Boolean).join(' ')} ${around}`;
+}
+
+// 'sms' or 'authenticator' when this field's code clearly isn't emailed,
+// otherwise null. Rechecked at most once a second, since pages often switch
+// method ("Send it by email instead") without replacing the field.
+const channelCache = new WeakMap();
+function skippedChannel(field) {
+  const boxes = getCodeBoxes(field);
+  const target = boxes ? boxes[0] : field;
+  const cached = channelCache.get(target);
+  if (cached && Date.now() - cached.at < 1000) return cached.channel;
+  const found = globalThis.fromgmailCodeChannel?.(nearbyText(target)) || null;
+  const channel = found === 'sms' || found === 'authenticator' ? found : null;
+  channelCache.set(target, { at: Date.now(), channel });
+  return channel;
+}
+
+// Tell the background once per field and reason, for the diagnostics view.
+const reportedSkips = new WeakMap();
+function noteSkipped(field, channel) {
+  if (reportedSkips.get(field) === channel) return;
+  reportedSkips.set(field, channel);
+  log(`⏭️ Code field skipped: the page says the code comes by ${channel}`);
+  try {
+    chrome.runtime.sendMessage({ action: 'fieldSkipped', domain: currentDomain, channel }, () => void chrome.runtime.lastError);
+  } catch {
+    // Extension context invalidated; nothing to record.
+  }
+}
+
 // Show loading indicator below the field
 function showLoadingIndicator(field) {
   if (document.getElementById('gmail-auth-autofill-loading')) return;
@@ -453,6 +539,14 @@ function maybeHandleCompletedCode(field, source = 'field input') {
 async function onFieldFocus(field, { showLoading = false } = {}) {
   if (!authEnabled || isAutofillSuppressed()) return;
 
+  const skipped = skippedChannel(field);
+  if (skipped) {
+    noteSkipped(field, skipped);
+    removeLoadingIndicator();
+    removeAutofillSuggestion();
+    return;
+  }
+
   log('🎯 Auth field focused, checking for codes...');
   log('   Current domain:', currentDomain);
 
@@ -537,7 +631,11 @@ function attachListeners() {
 
     // Start polling for codes when OTP fields are detected
     const firstField = authFields[0];
-    if (!pollingInterval && !pollTimedOutFields.has(firstField)) {
+    const skipped = skippedChannel(firstField);
+    if (skipped) {
+      noteSkipped(firstField, skipped);
+      if (pollingInterval) stopPolling();
+    } else if (!pollingInterval && !pollTimedOutFields.has(firstField)) {
       log('🚀 Starting code polling (back-to-back)...');
       // Use a sentinel value to indicate polling is active
       pollingInterval = true;
@@ -545,7 +643,7 @@ function attachListeners() {
       // Poll as fast as possible: fire next check immediately after previous completes
       (async function pollLoop() {
         if (!pollingInterval) return;
-        if (!firstField.isConnected) { stopPolling(); return; }
+        if (!firstField.isConnected || skippedChannel(firstField)) { stopPolling(); return; }
         if (Date.now() - pollStartedAt > MAX_POLL_MS) {
           log('⏱️ Polling time limit reached; focus the field to re-check');
           pollTimedOutFields.add(firstField);
