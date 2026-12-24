@@ -18,6 +18,9 @@ const LOOKBACK_MS = 5 * 60 * 1000;
 // How many of the newest messages to look at. Listing without a search query
 // avoids Gmail's search-index delay, which can hide a just-arrived email.
 const LIST_LIMIT = 15;
+// However many tabs are waiting for a code, Gmail's message list is fetched at
+// most once per this interval; concurrent lookups share the same result.
+const LIST_MIN_INTERVAL_MS = 2000;
 
 // ---------------------------------------------------------------------------
 // Auth
@@ -227,7 +230,7 @@ function matchReason(emailDomain, currentDomain, emailSubject = '', emailBody = 
   const senderGroup = PERSONAL_MAIL_DOMAINS.has(senderBase) ? undefined : DOMAIN_GROUP_INDEX.get(senderBase);
   if (senderGroup !== undefined && senderGroup === DOMAIN_GROUP_INDEX.get(siteBase)) return 'same-company';
 
-  if (SENDING_SERVICES.some(service => emailDomain === service || emailDomain.endsWith(`.${service}`))) {
+  if (isSendingService(emailDomain)) {
     const fullEmailText = `${emailSubject} ${emailBody}`.toLowerCase();
     if (fullEmailText.includes(siteBase)) return 'sending-service-names-domain';
     if (extractBrandKeywords(currentDomain).some(keyword => fullEmailText.includes(keyword))) {
@@ -235,6 +238,18 @@ function matchReason(emailDomain, currentDomain, emailSubject = '', emailBody = 
     }
   }
   return null;
+}
+
+// Decided from the From header alone: could this sender's mail be for this
+// site? Only then is the full message downloaded.
+function senderMayMatch(emailDomain, currentDomain) {
+  if (!emailDomain || !currentDomain) return false;
+  if (matchReason(emailDomain, currentDomain) !== null) return true;
+  return isSendingService(emailDomain);
+}
+
+function isSendingService(emailDomain) {
+  return SENDING_SERVICES.some(service => emailDomain === service || emailDomain.endsWith(`.${service}`));
 }
 
 function domainsMatch(emailDomain, currentDomain, emailSubject = '', emailBody = '') {
@@ -362,27 +377,43 @@ function pruneMessageCache(now = Date.now()) {
   }
 }
 
-async function listRecentMessageIds(token) {
-  const data = await gmailGet(token, `messages?maxResults=${LIST_LIMIT}`);
-  return (data.messages || []).map(m => m.id);
+let listCache = null; // { at, promise }
+
+function listRecentMessageIds(token) {
+  const now = Date.now();
+  if (listCache && now - listCache.at < LIST_MIN_INTERVAL_MS) return listCache.promise;
+  const promise = gmailGet(token, `messages?maxResults=${LIST_LIMIT}`).then(data => (data.messages || []).map(m => m.id));
+  listCache = { at: now, promise };
+  promise.catch(() => { if (listCache?.promise === promise) listCache = null; });
+  return promise;
 }
 
-async function getParsedEmail(token, messageId) {
+// Step 1 for every listed message: headers only (From) plus Gmail's received
+// time and labels. No subject or body is downloaded at this stage.
+async function getMessageMeta(token, messageId) {
   const cached = messageCache.get(messageId);
   if (cached) return cached;
-
-  const emailData = await gmailGet(token, `messages/${messageId}?format=full`);
+  const emailData = await gmailGet(token, `messages/${messageId}?format=metadata&metadataHeaders=From`);
   const labels = emailData.labelIds || [];
-  const parsed = {
+  const meta = {
+    id: messageId,
     senderDomain: getSenderDomain(emailData),
-    subject: getSubject(emailData),
-    texts: labels.includes('SENT') || labels.includes('DRAFT') ? { plain: '', html: '' } : getMessageTexts(emailData.payload),
     outgoing: labels.includes('SENT') || labels.includes('DRAFT'),
     timestamp: parseInt(emailData.internalDate, 10),
-    cachedAt: Date.now()
+    cachedAt: Date.now(),
+    full: null
   };
-  messageCache.set(messageId, parsed);
-  return parsed;
+  messageCache.set(messageId, meta);
+  return meta;
+}
+
+// Step 2, only for messages inside the time window whose sender can match the
+// current site: the full message, reduced to subject and text.
+async function getFullText(token, meta) {
+  if (meta.full) return meta.full;
+  const emailData = await gmailGet(token, `messages/${meta.id}?format=full`);
+  meta.full = { subject: getSubject(emailData), texts: getMessageTexts(emailData.payload) };
+  return meta.full;
 }
 
 // ---------------------------------------------------------------------------
@@ -432,22 +463,26 @@ async function findCodesForDomain(currentDomain, afterTimestamp = 0, expectedLen
       diag.stage = 'fetch';
       const found = [];
       for (const id of ids) {
-        const email = await getParsedEmail(token, id);
-        if (email.timestamp < windowStart) continue; // newest first, but don't rely on order
-        if (email.outgoing) continue;
+        const meta = await getMessageMeta(token, id);
+        if (meta.timestamp < windowStart) continue; // newest first, but don't rely on order
+        if (meta.outgoing) continue;
         diag.messagesInWindow += 1;
+        const entry = {
+          sender: getBaseDomain(meta.senderDomain) || '?',
+          ageSeconds: Math.round((now - meta.timestamp) / 1000),
+          matched: 'no',
+          codeLength: 0
+        };
+        diag.messages.push(entry);
+        if (!senderMayMatch(meta.senderDomain, currentDomain)) continue;
 
-        const bodyText = `${email.texts.plain}\n${email.texts.html}`;
-        const reason = matchReason(email.senderDomain, currentDomain, email.subject, bodyText);
-        const code = reason ? extractCodeFromTexts(email.subject, email.texts, expectedLength) : null;
-        diag.messages.push({
-          sender: getBaseDomain(email.senderDomain) || '?',
-          ageSeconds: Math.round((now - email.timestamp) / 1000),
-          matched: reason || 'no',
-          codeLength: code ? code.length : 0
-        });
+        const { subject, texts } = await getFullText(token, meta);
+        const reason = matchReason(meta.senderDomain, currentDomain, subject, `${texts.plain}\n${texts.html}`);
+        const code = reason ? extractCodeFromTexts(subject, texts, expectedLength) : null;
+        entry.matched = reason || 'no';
+        entry.codeLength = code ? code.length : 0;
         if (code) {
-          found.push({ codes: [code], senderDomain: email.senderDomain, subject: email.subject, timestamp: email.timestamp });
+          found.push({ codes: [code], senderDomain: meta.senderDomain, subject, timestamp: meta.timestamp });
         }
       }
       return found;
@@ -501,6 +536,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       const token = typeof result === 'string' ? result : result?.token;
       const finish = () => {
         messageCache.clear();
+        listCache = null;
         diagnostics.length = 0;
         chrome.identity.clearAllCachedAuthTokens(() => {
           chrome.storage.local.remove(['authCached', 'recentFills']);

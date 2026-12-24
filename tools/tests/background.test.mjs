@@ -33,7 +33,13 @@ export function load({ token = 'tok', messages = [], failFirst = null } = {}) {
       return { ok: true, json: async () => ({ messages: messages.map(m => ({ id: m.id, threadId: m.id })) }) };
     }
     const id = u.pathname.split('/').pop();
-    if (byId[id]) return { ok: true, json: async () => byId[id] };
+    const m = byId[id];
+    if (m && u.searchParams.get('format') === 'metadata') {
+      const keep = u.searchParams.getAll('metadataHeaders').map(h => h.toLowerCase());
+      const headers = m.payload.headers.filter(h => keep.includes(h.name.toLowerCase()));
+      return { ok: true, json: async () => ({ id: m.id, labelIds: m.labelIds, internalDate: m.internalDate, payload: { headers } }) };
+    }
+    if (m && u.searchParams.get('format') === 'full') return { ok: true, json: async () => m };
     return { ok: false, status: 404, json: async () => ({}) };
   };
   const ctx = vm.createContext({ chrome, fetch, console, atob, URL, Date, Math, Promise, Set, Map, Array, Object, String, parseInt, encodeURIComponent, TextDecoder, Uint8Array, Error });
@@ -148,7 +154,28 @@ test('messages are fetched once and served from cache on later polls', async () 
   const { ctx, calls } = load({ messages: [FIXTURES.openai()] });
   await ctx.findCodesForDomain('chatgpt.com');
   await ctx.findCodesForDomain('chatgpt.com');
-  assert.equal(calls.fetch.filter(c => c.url.includes('/messages/openai1')).length, 1);
+  const urls = calls.fetch.map(c => c.url).filter(u => u.includes('/messages/openai1'));
+  assert.equal(urls.length, 2);
+  assert.match(urls[0], /format=metadata&metadataHeaders=From$/);
+  assert.match(urls[1], /format=full$/);
+});
+
+test('only headers are fetched for mail that cannot be from the site', async () => {
+  const { res, calls } = await lookup('chatgpt.com', ['newsletter', 'personal', 'espOther', 'htmlOnly', 'split', 'openai', 'esp']);
+  assert.deepEqual(codesOf(res), ['417382']);
+  const full = calls.fetch.map(c => new URL(c.url)).filter(u => u.searchParams.get('format') === 'full').map(u => u.pathname.split('/').pop());
+  // openai1 (same company) and the two delivery-service emails (may name the site); nothing else.
+  assert.deepEqual(full.sort(), ['esp1', 'esp2', 'openai1']);
+  const meta = calls.fetch.map(c => new URL(c.url)).filter(u => u.searchParams.get('format') === 'metadata');
+  assert.ok(meta.every(u => JSON.stringify(u.searchParams.getAll('metadataHeaders')) === '["From"]'));
+});
+
+test('the message list is fetched at most once per interval across tabs', async () => {
+  const { ctx, calls } = load({ messages: [FIXTURES.openai()] });
+  await Promise.all([ctx.findCodesForDomain('chatgpt.com'), ctx.findCodesForDomain('github.com'), ctx.findCodesForDomain('acme-example.com')]);
+  await ctx.findCodesForDomain('chatgpt.com');
+  const lists = calls.fetch.filter(c => new URL(c.url).pathname.endsWith('/messages'));
+  assert.equal(lists.length, 1);
 });
 
 test('emails older than the window and sent mail are skipped', async () => {

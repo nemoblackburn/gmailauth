@@ -70,6 +70,17 @@ for (const rel of PACKAGE_FILES.filter(f => /\.(js|html|css)$/.test(f))) {
   if (/<script[^>]+src=["']https?:/i.test(text)) fail(`${rel}: remote <script>`);
   if (/\beval\s*\(|new\s+Function\s*\(/.test(text)) fail(`${rel}: eval/new Function`);
   if (/<script(?![^>]*\bsrc=)[^>]*>\s*\S/i.test(text)) fail(`${rel}: inline <script> (blocked by MV3 CSP)`);
+  // Test-only auth paths must never ship: the e2e harnesses patch
+  // chrome.identity from outside the package and read tokens from ~/.fromgmail-test.
+  const TEST_ONLY = [
+    [/__fromgmailTest/, 'test hook marker'],
+    [/fromgmail-test|FROMGMAIL_TOKEN/i, 'test token path'],
+    [/\bya29\.[\w-]{10,}/, 'OAuth access token'],
+    [/\b1\/\/[\w-]{20,}/, 'OAuth refresh token'],
+    [/chrome\.identity\.\w+\s*=(?!=)/, 'reassignment of chrome.identity'],
+    [/(globalThis|self|window)\.fetch\s*=(?!=)/, 'fetch override'],
+  ];
+  for (const [re, what] of TEST_ONLY) if (re.test(text)) fail(`${rel}: ${what} must not ship`);
 }
 
 // Source files that must ship are all present

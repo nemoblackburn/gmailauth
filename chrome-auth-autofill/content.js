@@ -506,8 +506,8 @@ function attachListeners() {
           stopPolling();
           return;
         }
-        // Only check if suggestion not already shown
-        if (!document.getElementById('gmail-auth-autofill-suggestion')) {
+        // Only check while the tab is visible and no suggestion is shown yet
+        if (!document.hidden && !document.getElementById('gmail-auth-autofill-suggestion')) {
           await onFieldFocus(firstField, { showLoading: true });
           const waiting = Date.now() - pollStartedAt > 20000;
           const label = document.querySelector('#gmail-auth-autofill-loading .auth-loading-text');
@@ -517,8 +517,9 @@ function attachListeners() {
           }
         }
         if (!pollingInterval) return;
-        // One Gmail check per second while the field is on screen. Each check is
-        // a single list call; already-seen messages come from the memory cache.
+        // Ask the background once a second while the field is on screen and the
+        // tab is visible. The background rate-limits the actual Gmail calls
+        // (see LIST_MIN_INTERVAL_MS in background.js).
         pollingInterval = setTimeout(pollLoop, 1000);
       })();
     }
