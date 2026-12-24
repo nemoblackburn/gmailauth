@@ -48,6 +48,7 @@ const SITES = {
   substack: { senders: ['substack.com'], drive: flow({ url: 'https://substack.com/sign-in' }) },
   canva: { senders: ['canva.com'], drive: flow({ url: 'https://www.canva.com/login', pre: [/continue with email/i], submit: /^continue$/i }) },
   linear: { senders: ['linear.app'], drive: flow({ url: 'https://linear.app/login', pre: [/continue with email/i] }) },
+  perplexity: { senders: ['perplexity.ai'], drive: flow({ url: 'https://www.perplexity.ai/', pre: [/^sign in$/i] }) },
   reddit: { senders: ['reddit.com', 'redditmail.com'], drive: flow({ url: 'https://www.reddit.com/login/' }) },
   openai: {
     senders: ['openai.com', 'chatgpt.com'],
