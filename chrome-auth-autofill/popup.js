@@ -13,14 +13,33 @@ const codeEmailFrom = document.getElementById('codeEmailFrom');
 const codeEmailSnippet = document.getElementById('codeEmailSnippet');
 const btnAutofill = document.getElementById('btnAutofill');
 const recentList = document.getElementById('recentList');
+const diagToggle = document.getElementById('diagToggle');
+const diagPanel = document.getElementById('diagPanel');
 
 let currentCode = null;
+let currentDomain = null;
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+// Drop any entries saved by older versions that included the code itself.
+chrome.storage.local.get('recentFills', (result) => {
+  const fills = result.recentFills || [];
+  if (fills.some(item => 'code' in item)) {
+    chrome.storage.local.set({ recentFills: fills.map(({ domain, timestamp }) => ({ domain, timestamp })) });
+  }
+});
 
 function showState(name) {
   stateConnect.classList.remove('active');
   stateCode.classList.remove('active');
   stateIdle.classList.remove('active');
 
+  diagToggle.classList.toggle('visible', name !== 'connect');
+  if (name === 'connect') diagPanel.classList.remove('active');
   if (name === 'connect') {
     stateConnect.classList.add('active');
     statusBadge.classList.remove('visible');
@@ -38,7 +57,7 @@ function showState(name) {
 
 function renderCodeDigits(code) {
   codeDigits.innerHTML = code.split('').map(d =>
-    `<div class="code-digit">${d}</div>`
+    `<div class="code-digit">${escapeHtml(d)}</div>`
   ).join('');
 }
 
@@ -59,7 +78,7 @@ function renderRecent(history) {
   recentList.innerHTML = history.map(item => `
     <div class="recent-item">
       <div class="recent-item-left">
-        <span class="recent-item-name">${item.domain || 'Unknown'}</span>
+        <span class="recent-item-name">${escapeHtml(item.domain || 'Unknown')}</span>
         <span class="recent-item-time">${timeAgo(item.timestamp)}</span>
       </div>
       <div class="recent-item-done">
@@ -89,6 +108,7 @@ async function checkStatus() {
     if (tab && tab.url) {
       const url = new URL(tab.url);
       const domain = url.hostname;
+      currentDomain = domain;
 
       const codes = await chrome.runtime.sendMessage({
         action: 'findCodes',
@@ -228,7 +248,8 @@ btnAutofill.addEventListener('click', async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const domain = tab?.url ? new URL(tab.url).hostname : 'Unknown';
 
-    history.unshift({ domain, code: currentCode.code, timestamp: Date.now() });
+    // Only the site and time are kept for the "recent" list; the code itself is never stored.
+    history.unshift({ domain, timestamp: Date.now() });
     if (history.length > 5) history.pop();
     await chrome.storage.local.set({ recentFills: history });
 
@@ -246,4 +267,56 @@ chrome.storage.local.get('authCached', (result) => {
     showState('connect');
   }
   checkStatus();
+});
+
+// Diagnostics — shows what the last lookup for this site saw. Read from the
+// background worker's memory; contains no codes, subjects or addresses.
+const DIAG_HINTS = {
+  'not-connected': "Gmail isn't connected, or Google's sign-in expired. Click Connected → Disconnect, then Connect Gmail again.",
+  'no-recent-mail': 'No email has arrived in the last 5 minutes. Request a new code on the site, then open this again.',
+  'no-matching-sender': "Emails arrived, but none is from this site's domain. If the code email is listed below under another domain, fromGmail doesn't yet know that domain belongs to this site. Copy the details and report it.",
+  'matched-but-no-code': 'An email from this site arrived, but no code could be found in it. Copy the details and report it.',
+  'code-found': 'A code was found. If it did not appear under the field, click into the code field once.',
+};
+
+function renderDiagnostics(d) {
+  diagPanel.textContent = '';
+  const add = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = text; diagPanel.appendChild(el); return el; };
+  add('div', 'diag-title', `Last check for ${currentDomain || 'this tab'}`);
+  if (!d) {
+    add('div', 'diag-hint', 'No check has run for this site yet. Open the page with the code field, wait a few seconds, then open this again.');
+    return '';
+  }
+  const lines = [
+    `site: ${d.site}`,
+    `checked: ${Math.round((Date.now() - d.at) / 1000)}s ago`,
+    `result: ${d.result}${d.error ? ` (${d.error})` : ''}`,
+    `emails in last ${Math.round(d.windowSeconds / 60)} min: ${d.messagesInWindow} of ${d.messagesListed} newest`,
+    `expected code length: ${d.expectedLength || 'unknown'}`,
+  ];
+  lines.forEach(line => add('div', 'diag-row', line));
+  const list = add('ul', 'diag-msgs', '');
+  d.messages.forEach(m => {
+    const li = document.createElement('li');
+    li.textContent = `${m.sender} · ${m.ageSeconds}s ago · match: ${m.matched} · code: ${m.codeLength ? `${m.codeLength} digits` : 'none'}`;
+    list.appendChild(li);
+  });
+  add('div', 'diag-hint', DIAG_HINTS[d.result] || "Google returned an error. Click Connected → Disconnect, then Connect Gmail again.");
+  const text = ['fromGmail diagnostics', ...lines, ...d.messages.map(m => `- ${m.sender} ${m.ageSeconds}s match=${m.matched} code=${m.codeLength}`)].join('\n');
+  const copy = add('button', '', 'Copy details');
+  copy.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(text);
+    copy.textContent = 'Copied';
+  });
+  return text;
+}
+
+diagToggle.addEventListener('click', async () => {
+  if (diagPanel.classList.contains('active')) {
+    diagPanel.classList.remove('active');
+    return;
+  }
+  const d = await chrome.runtime.sendMessage({ action: 'getDiagnostics', domain: currentDomain });
+  renderDiagnostics(d);
+  diagPanel.classList.add('active');
 });

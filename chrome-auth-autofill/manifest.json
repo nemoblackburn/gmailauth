@@ -1,17 +1,16 @@
 {
   "manifest_version": 3,
   "name": "fromGmail",
+  "short_name": "fromGmail",
   "version": "1.0.0",
-  "description": "Automatically detect and fill verification codes from Gmail",
+  "description": "Autofill sign-in verification codes from your Gmail inbox. Read-only access, processed locally in your browser.",
+  "homepage_url": "https://www.fromgmail.com",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1fuzgODt8EDLvcrCJMnxuGTIowuM56QnnXYOyAMKv0w39zixOM8ovT4qOOuLSKk5viJsoLnsqPs+SXuILWBSJW7RGsSc4RlwuJ2Vx02skMkd8l7Erbe3r6cbu3ORe88Z4d99wqT+mjcPMJyjST2oc5paLmSVxo22cQjFiFidoWAADC7oOSkMgQlqiD6Sv4cR6qdvBOJCTa2/mIoc5QQKxgSl1mSkQhMFxiOz9/nvpwmzFU7GvuUwtP16DkEzP4Fv64Um0zYog4kfofkK7MxAL4AwWiDDA8+7UvhUutWAtfCCvIWb15K/PgkcISldmv/YozfLr6aCsySMoJyiRn9CIQIDAQAB",
   "permissions": [
     "identity",
     "storage",
     "activeTab",
     "scripting"
-  ],
-  "host_permissions": [
-    "https://www.googleapis.com/*",
-    "https://accounts.google.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -25,20 +24,23 @@
     }
   ],
   "action": {
+    "default_title": "fromGmail",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     }
   },
   "icons": {
     "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
   "oauth2": {
-    "client_id": "18106671709-vhb3ugns8qe94bd21qjodnrc7o1ud5ua.apps.googleusercontent.com",
+    "client_id": "18106671709-pbam1m9ospfhiqb8edupm09bcts4sk2g.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/gmail.readonly"
     ]

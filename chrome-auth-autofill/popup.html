@@ -2,9 +2,7 @@
 <html>
 <head>
   <meta charset="UTF-8">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="fonts/fonts.css" rel="stylesheet">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -117,6 +115,37 @@
     }
 
     .confirm-overlay.active { display: flex; }
+    /* Diagnostics (hidden until "Not working?" is clicked) */
+    .diag-toggle {
+      display: none;
+      margin: 0 24px 16px;
+      background: none;
+      border: 0;
+      padding: 0;
+      font: 500 12px 'Inter', sans-serif;
+      color: #6B7280;
+      text-decoration: underline;
+      cursor: pointer;
+      text-align: left;
+    }
+    .diag-toggle.visible { display: block; }
+    .diag-panel {
+      display: none;
+      margin: 0 24px 20px;
+      padding: 12px;
+      border: 1px solid #2A2A32;
+      border-radius: 10px;
+      background: #16161c;
+      font: 12px/1.5 'Inter', sans-serif;
+      color: #C9CBD1;
+    }
+    .diag-panel.active { display: block; }
+    .diag-panel .diag-title { font-weight: 600; color: #F5F5F0; margin-bottom: 6px; }
+    .diag-panel .diag-row { display: flex; justify-content: space-between; gap: 8px; }
+    .diag-panel .diag-msgs { margin: 8px 0 0; padding: 0; list-style: none; font-family: 'Space Grotesk', monospace; font-size: 11px; color: #9CA3AF; }
+    .diag-panel .diag-hint { margin-top: 8px; color: #F5F5F0; }
+    .diag-panel button { margin-top: 10px; background: #2A2A32; color: #F5F5F0; border: 0; border-radius: 6px; padding: 6px 10px; font: 500 12px 'Inter', sans-serif; cursor: pointer; }
+
 
     .confirm-dialog {
       background: #1A1A1E;
@@ -515,11 +544,15 @@
     </div>
   </div>
 
+  <!-- Diagnostics: what the last lookup for this site saw. Memory only; no codes or subjects. -->
+  <button id="diagToggle" class="diag-toggle">Not working? Show details</button>
+  <div id="diagPanel" class="diag-panel"></div>
+
   <!-- Trust footer (connect state only) -->
   <div id="trustFooter" class="trust-footer">
     <span class="trust-item">Read-only access</span>
     <span class="trust-dot"></span>
-    <span class="trust-item">No data stored</span>
+    <span class="trust-item">Codes never stored</span>
     <span class="trust-dot"></span>
     <span class="trust-item">Last 5 min only</span>
   </div>

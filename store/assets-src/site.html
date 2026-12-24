@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- Fictional sign-in page used only for store screenshots. Loads the real
+     content script + styles against mock-chrome.js. -->
+<html><head><meta charset="utf-8"><title>Northwind · Verify</title>
+<link rel="stylesheet" href="../../chrome-auth-autofill/fonts/fonts.css">
+<link rel="stylesheet" href="../../chrome-auth-autofill/styles/autofill.css">
+<style>
+  html,body{margin:0;height:100%;background:#F4F5F7;font-family:Inter,system-ui,sans-serif;color:#111827}
+  .top{height:56px;display:flex;align-items:center;padding:0 28px;font-weight:700;font-size:17px;gap:10px;background:#fff;border-bottom:1px solid #E5E7EB}
+  .mark{width:22px;height:22px;border-radius:6px;background:#3B5BDB}
+  .card{width:400px;margin:64px auto 0;background:#fff;border:1px solid #E5E7EB;border-radius:14px;padding:32px 32px 28px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  h1{font-size:21px;margin:0 0 8px} p{margin:0 0 22px;color:#6B7280;font-size:14px;line-height:1.5}
+  .otp{display:flex;gap:10px}
+  .otp input{width:48px;height:56px;text-align:center;font-size:22px;font-weight:600;border:1px solid #D1D5DB;border-radius:10px;outline:none;font-family:inherit}
+  .otp input:first-child{border-color:#3B5BDB;box-shadow:0 0 0 3px rgba(59,91,219,.15)}
+  button.verify{margin-top:22px;width:100%;height:44px;border:0;border-radius:10px;background:#3B5BDB;color:#fff;font-weight:600;font-size:15px;font-family:inherit}
+  .resend{margin-top:16px;text-align:center;font-size:13px;color:#6B7280}
+</style></head>
+<body>
+  <div class="top"><div class="mark"></div>Northwind</div>
+  <form class="card" onsubmit="return false">
+    <h1>Check your email</h1>
+    <p>Enter the 6-digit verification code we sent to<br><b style="color:#111827">jordan@gmail.com</b></p>
+    <div class="otp">
+      <input id="otp-1" maxlength="1" inputmode="numeric" autocomplete="one-time-code">
+      <input id="otp-2" maxlength="1" inputmode="numeric"><input id="otp-3" maxlength="1" inputmode="numeric">
+      <input id="otp-4" maxlength="1" inputmode="numeric"><input id="otp-5" maxlength="1" inputmode="numeric">
+      <input id="otp-6" maxlength="1" inputmode="numeric">
+    </div>
+    <button class="verify">Verify</button>
+    <div class="resend">Didn't get it? Resend code</div>
+  </form>
+  <script src="mock-chrome.js"></script>
+  <script src="../../chrome-auth-autofill/content.js"></script>
+  <script>
+    // ?filled=1 fills the code the way clicking the suggestion does.
+    if (new URLSearchParams(location.search).get('filled')) {
+      setTimeout(() => document.querySelector('.auth-code-button')?.click(), 1200);
+    }
+  </script>
+</body></html>

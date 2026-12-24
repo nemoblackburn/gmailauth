@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- 1280x800 Chrome Web Store screenshots. ?n=1..4 picks the scene. -->
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../chrome-auth-autofill/fonts/fonts.css">
+<style>
+  :root{--bg:#0F0F12;--text:#F5F5F0;--muted:#8B8F98;--accent:#2DD4A8;--border:#2A2A32}
+  html,body{margin:0;width:1280px;height:800px;overflow:hidden;background:radial-gradient(1200px 700px at 85% 20%,#17322b 0%,var(--bg) 55%);font-family:'Space Grotesk',system-ui,sans-serif;color:var(--text)}
+  .copy{position:absolute;left:72px;top:0;bottom:0;width:360px;display:flex;flex-direction:column;justify-content:center}
+  .logo{display:flex;align-items:center;gap:10px;font-size:20px;margin-bottom:40px}
+  .logo .m{width:30px;height:30px;border-radius:8px;background:var(--accent);display:grid;place-items:center}
+  .logo b{font-weight:700} .logo i{font-style:normal;font-weight:300;color:var(--muted)}
+  h1{font-size:46px;line-height:1.08;margin:0 0 20px;font-weight:700;letter-spacing:-.02em}
+  h1 em{font-style:normal;color:var(--accent)}
+  p{font-family:Inter,sans-serif;font-size:18px;line-height:1.55;color:var(--muted);margin:0}
+  ul{list-style:none;padding:0;margin:26px 0 0;font-family:Inter,sans-serif;font-size:16px;color:#C9CBD1}
+  li{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;line-height:1.4}
+  li:before{content:"";flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;background:var(--accent) url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="%230F0F12" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>') center/12px no-repeat}
+  .browser{position:absolute;right:56px;top:84px;width:760px;height:632px;border-radius:14px;overflow:hidden;border:1px solid var(--border);background:#1A1A20;box-shadow:0 30px 80px rgba(0,0,0,.55)}
+  .bar{height:44px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--border)}
+  .dots{display:flex;gap:7px}.dots span{width:11px;height:11px;border-radius:50%}
+  .dots span:nth-child(1){background:#FF5F57}.dots span:nth-child(2){background:#FFBD2E}.dots span:nth-child(3){background:#28C840}
+  .url{flex:1;height:28px;border-radius:8px;background:rgba(255,255,255,.06);font:13px Inter,sans-serif;color:#9CA3AF;display:flex;align-items:center;padding:0 12px}
+  .ext{width:26px;height:26px;border-radius:7px;display:grid;place-items:center}
+  .ext.on{background:rgba(45,212,168,.16);outline:1px solid rgba(45,212,168,.5)}
+  .site{width:100%;height:588px;border:0;display:block;background:#F4F5F7}
+  .popup{position:absolute;right:68px;top:118px;width:360px;height:470px;border:0;border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,.6);outline:1px solid var(--border);background:#0F0F12}
+  .popup.solo{position:absolute;right:256px;top:205px;height:390px}
+</style></head><body>
+<div class="copy" id="copy"></div>
+<div id="stage"></div>
+<script>
+const n = new URLSearchParams(location.search).get('n') || '1';
+const LOGO = '<div class="logo"><div class="m"><svg width="18" height="18" viewBox="0 0 70 70"><path d="M35 9L35 61M10 19.5L60 50.5M10 50.5L60 19.5" stroke="#0F0F12" stroke-width="12" stroke-linecap="round"/></svg></div><span><i>from</i><b>Gmail</b></span></div>';
+const ICON = '<svg width="16" height="16" viewBox="0 0 70 70"><rect width="70" height="70" rx="16" fill="#2DD4A8"/><path d="M35 14L35 56M14 23.5L56 46.5M14 46.5L56 23.5" stroke="#0F0F12" stroke-width="12" stroke-linecap="round"/></svg>';
+const browser = (src, extOn) => `<div class="browser"><div class="bar"><div class="dots"><span></span><span></span><span></span></div><div class="url">northwind.app/login/verify</div><div class="ext ${extOn ? 'on' : ''}">${ICON}</div></div><iframe class="site" src="${src}"></iframe></div>`;
+const scenes = {
+  1: { copy: '<h1>Your sign-in code, <em>already here.</em></h1><p>When a verification code lands in Gmail, fromGmail offers it right under the code field. No tab switching, no copy-paste.</p>',
+       stage: browser('site.html?state=code') },
+  2: { copy: '<h1>One click and <em>you\'re in.</em></h1><p>Pick the suggestion and the code fills every box, including split six-digit inputs.</p>',
+       stage: browser('site.html?state=code&filled=1') },
+  3: { copy: '<h1>The latest code, <em>one click away.</em></h1><p>Open fromGmail from the toolbar to see the newest code for the site you\'re on and copy it.</p>',
+       stage: browser('site.html?state=connect', true) + '<iframe class="popup" src="popup-demo.html?state=code"></iframe>' },
+  4: { copy: '<h1>Read-only. <em>Local.</em> Private.</h1><ul><li>Read-only Gmail access. It can\'t send, delete or change email.</li><li>Only looks at the last 5 minutes of mail, and only while a code field is on screen.</li><li>Codes are processed in your browser and never stored or sent to our servers.</li><li>Disconnect any time from the popup.</li></ul>',
+       stage: '<iframe class="popup solo" src="popup-demo.html?state=connect"></iframe>' },
+};
+document.getElementById('copy').innerHTML = LOGO + scenes[n].copy;
+document.getElementById('stage').innerHTML = scenes[n].stage;
+</script></body></html>
