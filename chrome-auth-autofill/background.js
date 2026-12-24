@@ -627,6 +627,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true; // Keep channel open for async response
   }
 
+  // The content script skipped a code field because the page says the code
+  // was sent by text message or comes from an authenticator app. No Gmail
+  // request is made; this only records why nothing was shown.
+  if (request.action === 'fieldSkipped') {
+    const channel = request.channel === 'authenticator' ? 'authenticator' : 'sms';
+    recordDiagnostics({
+      at: Date.now(),
+      site: String(request.domain || '').slice(0, 253),
+      result: `skipped-${channel}`,
+      messages: []
+    });
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (request.action === 'getDiagnostics') {
     sendResponse(getDiagnostics(request.domain));
     return false;

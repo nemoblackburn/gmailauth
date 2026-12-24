@@ -65,6 +65,29 @@ const PAGES = {
   'https://app.tapestry.dev/marker': page(`<h1>Tapestry</h1><div class="dynamic-shadow-dom"><otp-widget></otp-widget></div>`, DYNAMIC_LIKE),
   'https://trytapestry.dev/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
   'https://tapestry-login.com/login': page(`<script src="https://app.dynamicauth.com/sdk.js"></script><h1>Tapestry</h1><otp-widget></otp-widget>`, DYNAMIC_LIKE),
+  // Code sent by text message or made by an authenticator app: nothing is shown
+  // and Gmail is not asked. Links and buttons offering another way don't count.
+  'https://login.acme-example.com/sms': page(`<h1>Check your phone</h1><p>We sent a code by text message to (•••) •••-••34</p>
+    <input id="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6"><p><a href="#">Send the code by email instead</a></p>`),
+  'https://login.acme-example.com/totp': page(`<h1>Two-step verification</h1><p>Enter the 6-digit code from your authenticator app.</p>
+    <input id="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6"><button>Email me a code instead</button>`),
+  'https://login.acme-example.com/fr-sms': page(`<h1>Vérifiez votre téléphone</h1><p>Nous avons envoyé un code par SMS au 06 •• •• •• 12.</p>
+    <label>Code de vérification <input id="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>`),
+  'https://login.acme-example.com/shadow-sms': page(`<h1>Acme</h1><sms-box></sms-box>`, `
+    customElements.define('sms-box', class extends HTMLElement { connectedCallback() {
+      const r = this.attachShadow({ mode: 'open' });
+      r.innerHTML = '<p>Enter the code we texted to your phone</p><input id="code" autocomplete="one-time-code" maxlength="6">';
+    }});`),
+  // Shown as before: SMS only in a link, both channels named, nothing said.
+  'https://login.acme-example.com/sms-link': page(`<h1>Enter your code</h1><p>Enter the code we sent you.</p>
+    <input id="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6"><p><a href="#">Get the code by SMS instead</a></p>`),
+  'https://login.acme-example.com/both': page(`<h1>Verify it's you</h1><p>We sent a code to your phone and your email.</p>
+    <input id="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6">`),
+  'https://login.acme-example.com/silent': page(`<h1>Acme</h1><label>Verification code <input id="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>`),
+  // The page switches from SMS to email without replacing the field.
+  'https://login.acme-example.com/switch': page(`<h1>Acme</h1><p id="say">We sent a code by SMS to (•••) •••-••34</p>
+    <input id="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6"><button id="by-email">Send it by email instead</button>`, `
+    document.getElementById('by-email').onclick = () => { document.getElementById('say').textContent = 'We sent the code to your email instead.'; };`),
   // Look-alike of a real service: must never be offered that service's code.
   'https://openai-login.example/verify': page(`<h1>Verify</h1><input id="otp" autocomplete="one-time-code" maxlength="6">`),
 };
@@ -279,6 +302,80 @@ function stubSource(messages) {
     assert.match(text, /openai\.com/);
     assert.equal(/417382|ChatGPT code/.test(text), false);
     await popup.screenshot({ path: path.join(os.tmpdir(), 'fromgmail-diagnostics.png') });
+    await popup.close(); await site.close();
+  });
+
+  // --- Codes sent by text message or made by an authenticator app ----------
+  const gmailCalls = () => sw.evaluate(() => __stub.calls.length);
+  // Watches the page for 4 s (and clicks into the field): nothing may appear
+  // and no Gmail request may be made.
+  const expectSkipped = async (url, field, result) => {
+    await setMail([...background, 'htmlOnly']);
+    const before = await gmailCalls();
+    const p = await ctx.newPage();
+    try {
+    await p.goto(url);
+    let seen = false;
+    for (let i = 0; i < 40; i++) {
+      if (i === 15) await field(p).click();
+      seen = seen || await p.evaluate(() => !!document.querySelector('[id^="gmail-auth-autofill"]'));
+      await p.waitForTimeout(100);
+    }
+    assert.equal(seen, false, 'fromGmail showed something');
+    assert.equal(await gmailCalls(), before, 'Gmail was asked');
+    assert.equal((await diagFor('login.acme-example.com')).result, result);
+    } finally { await p.close(); }
+  };
+  const expectShown = async (url) => {
+    await setMail([...background, 'htmlOnly']);
+    const p = await ctx.newPage();
+    await p.goto(url);
+    await p.waitForSelector(SUGGESTION, { timeout: 10000 });
+    await p.click(`${SUGGESTION} .auth-code-button`);
+    assert.equal(await p.inputValue('#otp'), '582916');
+    await p.close();
+  };
+
+  await run('SMS page ("Check your phone", hidden number): nothing shown, no Gmail request', () =>
+    expectSkipped('https://login.acme-example.com/sms', p => p.locator('#otp'), 'skipped-sms'));
+  await run('authenticator-app page: nothing shown, no Gmail request', () =>
+    expectSkipped('https://login.acme-example.com/totp', p => p.locator('#otp'), 'skipped-authenticator'));
+  await run('French SMS page: nothing shown, no Gmail request', () =>
+    expectSkipped('https://login.acme-example.com/fr-sms', p => p.locator('#otp'), 'skipped-sms'));
+  await run('SMS wording inside a shadow root: nothing shown, no Gmail request', () =>
+    expectSkipped('https://login.acme-example.com/shadow-sms', p => p.locator('sms-box').locator('#code'), 'skipped-sms'));
+  await run('SMS only in a link ("Get the code by SMS instead"): code still offered', () =>
+    expectShown('https://login.acme-example.com/sms-link'));
+  await run('page names both phone and email: code still offered', () =>
+    expectShown('https://login.acme-example.com/both'));
+  await run('page says nothing about the channel: code still offered', () =>
+    expectShown('https://login.acme-example.com/silent'));
+  await run('page switches from SMS to email in the same field: code offered after the switch', async () => {
+    await setMail([...background, 'htmlOnly']);
+    const p = await ctx.newPage();
+    await p.goto('https://login.acme-example.com/switch');
+    await p.waitForTimeout(2500);
+    assert.equal(await p.$('[id^="gmail-auth-autofill"]'), null);
+    await p.click('#by-email');
+    await p.waitForSelector(SUGGESTION, { timeout: 12000 });
+    await p.click(`${SUGGESTION} .auth-code-button`);
+    assert.equal(await p.inputValue('#otp'), '582916');
+    await p.close();
+  });
+
+  await run('popup diagnostics say the field was skipped because of a text message', async () => {
+    const site = await ctx.newPage();
+    await site.goto('https://login.acme-example.com/sms');
+    await site.waitForTimeout(2500);
+    const popup = await ctx.newPage();
+    await popup.goto(`chrome-extension://${extId}/popup.html`);
+    await popup.evaluate(() => { currentDomain = 'login.acme-example.com'; });
+    await popup.click('#diagToggle');
+    await popup.waitForSelector('#diagPanel.active');
+    const text = await popup.textContent('#diagPanel');
+    assert.match(text, /skipped-sms/);
+    assert.match(text, /sent by text message/);
+    await popup.screenshot({ path: path.join(os.tmpdir(), 'fromgmail-diagnostics-sms.png') });
     await popup.close(); await site.close();
   });
 

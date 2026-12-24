@@ -278,6 +278,8 @@ const DIAG_HINTS = {
   'no-matching-sender': "Emails arrived, but none is from this site's domain. If the code email is listed below under another domain, fromGmail doesn't know that domain belongs to this site. For sign-in services such as Dynamic, the email must name this site's exact name; that rule protects you from look-alike sites. Copy the details and report it.",
   'matched-but-no-code': 'An email from this site arrived, but no code could be found in it. Copy the details and report it.',
   'code-found': 'A code was found. If it did not appear under the field, click into the code field once.',
+  'skipped-sms': "Skipped: this page says the code was sent by text message, so fromGmail didn't look in Gmail and showed nothing. If the code was actually emailed, copy the details and report it.",
+  'skipped-authenticator': "Skipped: this page says the code comes from an authenticator app, so fromGmail didn't look in Gmail and showed nothing. If the code was actually emailed, copy the details and report it.",
 };
 
 function renderDiagnostics(d) {
@@ -287,6 +289,18 @@ function renderDiagnostics(d) {
   if (!d) {
     add('div', 'diag-hint', 'No check has run for this site yet. Open the page with the code field, wait a few seconds, then open this again.');
     return '';
+  }
+  if (d.result.startsWith('skipped-')) {
+    const lines = [`site: ${d.site}`, `checked: ${Math.round((Date.now() - d.at) / 1000)}s ago`, `result: ${d.result}`];
+    lines.forEach(line => add('div', 'diag-row', line));
+    add('div', 'diag-hint', DIAG_HINTS[d.result]);
+    const text = ['fromGmail diagnostics', ...lines].join('\n');
+    const copy = add('button', '', 'Copy details');
+    copy.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = 'Copied';
+    });
+    return text;
   }
   const lines = [
     `site: ${d.site}`,

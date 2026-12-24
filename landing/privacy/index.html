@@ -127,7 +127,7 @@
 
   <main class="content">
     <h1>Privacy Policy</h1>
-    <p class="date">Effective date: December 23, 2026</p>
+    <p class="date">Effective date: December 24, 2026</p>
 
     <p>fromGmail ("we", "our", "the extension") is a Chrome browser extension developed and operated by fromGmail. It finds the verification code a website has just emailed you in your Gmail inbox and fills it in on that website. Your privacy is fundamental to how we built this product.</p>
 
@@ -163,7 +163,7 @@
     <p>Both are deleted when you click Disconnect in the popup or remove the extension. Your Google sign-in token is held by Chrome's built-in identity system, not by fromGmail.</p>
 
     <h2>Website content</h2>
-    <p>To notice verification-code fields, the extension's content script runs on the pages you visit. It looks only at form inputs, their labels and nearby text to decide whether a field is a code field, and at the page's markup (the addresses of its scripts, stylesheets, images and frames, and the elements a sign-in widget adds) to recognise sign-in services embedded in the page (such as Dynamic or Privy), whose emails come from the service rather than the website. It does not look at the page's network activity. Only the name of a recognised sign-in service is passed to the extension's background worker. It does not record, store, or transmit page content or your browsing history. The address of the current website is used locally to match it against incoming emails.</p>
+    <p>To notice verification-code fields, the extension's content script runs on the pages you visit. It looks only at form inputs, their labels and nearby text to decide whether a field is a code field (and whether the page says the code was sent by text message or comes from an authenticator app, in which case it shows nothing and does not check Gmail), and at the page's markup (the addresses of its scripts, stylesheets, images and frames, and the elements a sign-in widget adds) to recognise sign-in services embedded in the page (such as Dynamic or Privy), whose emails come from the service rather than the website. It does not look at the page's network activity. Only the name of a recognised sign-in service, and for skipped fields the reason (text message or authenticator app), is passed to the extension's background worker. It does not record, store, or transmit page content or your browsing history. The address of the current website is used locally to match it against incoming emails.</p>
 
     <h2>Data collection</h2>
     <p><strong>We do not collect any of your data.</strong> Specifically:</p>
