@@ -15,6 +15,10 @@ const log = DEBUG ? console.log.bind(console) : () => {};
 
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1';
 const LOOKBACK_MS = 5 * 60 * 1000;
+
+// Bundled Public Suffix List (defines PUBLIC_SUFFIX_RULES). Loaded from the
+// package; nothing is fetched remotely.
+if (typeof PUBLIC_SUFFIX_RULES === 'undefined') importScripts('psl.js');
 // How many of the newest messages to look at. Listing without a search query
 // avoids Gmail's search-index delay, which can hide a just-arrived email.
 const LIST_LIMIT = 15;
@@ -159,23 +163,47 @@ function getSenderDomain(emailData) {
 // ---------------------------------------------------------------------------
 // Matching a sender to the site
 
-// Second-level public suffixes common enough to matter, so that
-// "accounts.example.co.uk" is treated as example.co.uk, not co.uk.
-const MULTI_PART_SUFFIXES = new Set([
-  'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk', 'ltd.uk', 'plc.uk',
-  'com.au', 'net.au', 'org.au', 'edu.au', 'gov.au',
-  'co.nz', 'org.nz', 'co.jp', 'ne.jp', 'or.jp', 'co.kr', 'or.kr',
-  'com.br', 'com.mx', 'com.ar', 'com.co', 'com.tr', 'com.sg', 'com.my', 'com.hk', 'com.tw', 'com.cn',
-  'co.in', 'net.in', 'org.in', 'co.za', 'co.id', 'co.il', 'com.ph', 'com.vn', 'com.pk', 'com.ng', 'com.eg',
-  'com.sa', 'com.ua', 'co.th', 'com.pe', 'com.ec',
-]);
+// Registrable domain ("eTLD+1") using the bundled Public Suffix List
+// (psl.js, ICANN and PRIVATE sections): "accounts.example.co.uk" →
+// "example.co.uk", "alice.github.io" → "alice.github.io" (github.io is a
+// public suffix, so each customer is its own site). Standard algorithm:
+// the longest matching rule wins, "*." rules match any one label, "!"
+// exception rules override wildcards, and the default rule is "*".
+let publicSuffixRules = null;
+function getPublicSuffixRules() {
+  if (!publicSuffixRules) publicSuffixRules = new Set(PUBLIC_SUFFIX_RULES.split('\n'));
+  return publicSuffixRules;
+}
+
+function publicSuffixLabelCount(labels) {
+  const rules = getPublicSuffixRules();
+  for (let i = 0; i < labels.length; i++) {
+    const candidate = labels.slice(i).join('.');
+    if (rules.has(`!${candidate}`)) return labels.length - i - 1;
+    if (rules.has(candidate)) return labels.length - i;
+    if (i + 1 < labels.length && rules.has(`*.${labels.slice(i + 1).join('.')}`)) return labels.length - i;
+  }
+  return 1; // default rule "*": the last label is the public suffix
+}
 
 function getBaseDomain(domain) {
   if (!domain) return null;
-  const parts = domain.toLowerCase().replace(/\.$/, '').split('.');
-  if (parts.length <= 2) return parts.join('.');
-  const lastTwo = parts.slice(-2).join('.');
-  return MULTI_PART_SUFFIXES.has(lastTwo) ? parts.slice(-3).join('.') : lastTwo;
+  const host = domain.toLowerCase().replace(/\.$/, '');
+  if (/^[\d.]+$/.test(host) || host.includes(':')) return host; // IP address
+  const labels = host.split('.').filter(Boolean);
+  const suffix = publicSuffixLabelCount(labels);
+  // A host that is itself a public suffix (e.g. "github.io") is its own site.
+  if (suffix >= labels.length) return labels.join('.');
+  return labels.slice(-(suffix + 1)).join('.');
+}
+
+// Pages where anyone can publish content, hosted on a company's own
+// registrable domain. They are not the company: no codes are offered there.
+// (Hosts on their own public suffix, like github.io, are handled by the PSL.)
+const USER_CONTENT_HOSTS = ['sites.google.com', 'docs.google.com', 'script.google.com', 'forms.office.com'];
+function isUserContentHost(host) {
+  const h = (host || '').toLowerCase();
+  return USER_CONTENT_HOSTS.some(u => h === u || h.endsWith(`.${u}`));
 }
 
 // Services that sign users in on one domain but email codes from another.
@@ -191,7 +219,7 @@ const DOMAIN_GROUPS = [
   ['facebook.com', 'facebookmail.com', 'meta.com', 'messenger.com'],
   ['instagram.com', 'mail.instagram.com'],
   ['apple.com', 'icloud.com'],
-  ['amazon.com', 'amazon.co.uk', 'amazon.de', 'amazon.ca', 'amazon.fr', 'amazon.es', 'amazon.it', 'amazon.co.jp', 'amazon.com.au', 'amazon.in', 'aws.amazon.com', 'amazonaws.com'],
+  ['amazon.com', 'amazon.co.uk', 'amazon.de', 'amazon.ca', 'amazon.fr', 'amazon.es', 'amazon.it', 'amazon.co.jp', 'amazon.com.au', 'amazon.in', 'aws.amazon.com'],
   ['notion.so', 'notion.com', 'makenotion.com'],
   ['atlassian.com', 'atlassian.net', 'bitbucket.org', 'trello.com'],
   ['discord.com', 'discordapp.com', 'discord.gg'],
@@ -200,9 +228,9 @@ const DOMAIN_GROUPS = [
   ['paypal.com', 'paypal.co.uk', 'paypal.de'],
   ['steampowered.com', 'steamcommunity.com'],
   ['epicgames.com', 'unrealengine.com'],
-  ['github.com', 'githubusercontent.com'],
+  ['github.com'],
   ['adobe.com', 'adobelogin.com'],
-  ['shopify.com', 'myshopify.com'],
+  ['shopify.com'],
 ];
 const PERSONAL_MAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'live.com', 'hotmail.com', 'icloud.com', 'me.com']);
 const DOMAIN_GROUP_INDEX = new Map();
@@ -250,6 +278,7 @@ function isMailTransport(domain) {
 //   context.pageProviders  provider ids the page loads (from the content script)
 function matchReason(emailDomain, currentDomain, emailSubject = '', emailBody = '', context = {}) {
   if (!emailDomain || !currentDomain) return null;
+  if (isUserContentHost(currentDomain)) return null;
   const senderBase = getBaseDomain(emailDomain);
   const siteBase = getBaseDomain(currentDomain);
 

@@ -6,6 +6,7 @@ export const EXTENSION_DIR = 'chrome-auth-autofill';
 export const PACKAGE_FILES = [
   'manifest.json',
   'background.js',
+  'psl.js',
   'content.js',
   'popup.html',
   'popup.js',
