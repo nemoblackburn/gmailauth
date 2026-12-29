@@ -23,7 +23,7 @@ git clone https://github.com/nemoblackburn/gmailauth.git
 ## Privacy
 
 - Codes are read locally and never stored
-- Checks only while a code field is on screen (or the popup is open); reads just the sender of your newest messages, and opens only mail from the site you're on received in the last 5 minutes
+- Checks only while a code field is on screen (or the popup is open); reads only the sender, time and labels of your newest messages, and opens a message only if it arrived in the last 5 minutes from the site you're on
 - Your browser talks directly to Google; there is no fromGmail server
 - Requires `gmail.readonly` — never sends or modifies emails
 
