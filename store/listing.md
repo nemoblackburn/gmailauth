@@ -2,6 +2,13 @@
 
 > **Status 2026-12-23:** the Store listing tab of draft `jnefhllmmkkiedjpmnccccdmepefnjil` has been filled in from this file and saved: description, category Tools, language English (US), icon, 4 screenshots, small promo tile, Official URL `fromgmail.com`, homepage and support URL `https://www.fromgmail.com`. The Privacy, Distribution and Test instructions tabs are **not** filled in; those are the owner's declarations.
 
+> **Submitted 1.0.1 on 2026-12-29 (15:12 local time).**
+> - Package: `dist/fromgmail-1.0.1.zip`, built from `main` 050c2a9, sha256 `93563e4f2f9f821fed0580da9ea0cfad180a1294df3df27620e299202e40962b`.
+> - Draft check: the draft CRX was downloaded from the dashboard and unpacked. It matched the build except for what the store adds (`_metadata/` and `update_url` in the manifest). The draft showed version 1.0.1 with the same permissions as 1.0.0 (identity, storage, activeTab, scripting, host permission).
+> - Privacy tab: only the two justifications were changed. The dashboard asked nothing new. The remote-code question is no longer shown on the Privacy tab.
+> - Store listing, distribution and test instructions were left unchanged.
+> - Submitted with "Publish automatically after it has passed review" ticked. The dashboard then showed "Status: Pending review" and "This draft is pending review", and the public listing still showed 1.0.0.
+
 Everything to paste into the [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
 The data-use answers below come from reading the code (`chrome-auth-autofill/`) as of this commit.
 If the code changes, re-check them before resubmitting.
@@ -82,7 +89,7 @@ fromGmail has one purpose: when a website emails you a sign-in verification code
 
 These are the exact texts saved in the dashboard draft (Privacy tab), in the dashboard's order.
 
-> **To re-enter at the 1.0.1 upload (changed 2026-12-29, not yet in the dashboard):** the **Host permission** and **storage** justifications below. They now cover page fills being listed in the popup's "Recent" list (hostname and time, in `chrome.storage.session`). The other justifications, the single purpose, the data types ticked and the certifications are unchanged.
+> **Entered in the dashboard on 2026-12-29 for 1.0.1:** the **Host permission** and **storage** justifications below now match the dashboard exactly. They cover page fills listed in the popup's "Recent" list (hostname and time, in `chrome.storage.session`). The other justifications, the single purpose, the data types ticked, the three certifications and the privacy policy URL were checked against the dashboard and left unchanged.
 
 **activeTab**
 

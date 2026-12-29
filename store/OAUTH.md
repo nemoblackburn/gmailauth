@@ -10,7 +10,7 @@ The extension calls `chrome.identity.getAuthToken` with the OAuth client in
 |---|---|
 | Account | `nehemiah.blackburn@gmail.com`: `roles/owner` on `gmailauthcode` and owner of the Web Store publisher "nemoblackburn.com" |
 | Cloud project | `gmailauthcode` (number `18106671709`). Gmail API enabled |
-| Store item | **`jnefhllmmkkiedjpmnccccdmepefnjil`**, version 1.0.0 submitted to the Chrome Web Store on 2026-12-23 and pending review. [Dashboard](https://chrome.google.com/webstore/devconsole/3efe5a03-4a5a-416c-9b69-cb31432fd3fd/jnefhllmmkkiedjpmnccccdmepefnjil/edit) |
+| Store item | **`jnefhllmmkkiedjpmnccccdmepefnjil`**, version 1.0.0 published. 1.0.1 submitted on 2026-12-29, pending review, auto-publish on (see `listing.md`). [Dashboard](https://chrome.google.com/webstore/devconsole/3efe5a03-4a5a-416c-9b69-cb31432fd3fd/jnefhllmmkkiedjpmnccccdmepefnjil/edit) |
 | Manifest `key` | Added. An unpacked load of `chrome-auth-autofill/` gets ID `jnefhllmmkkiedjpmnccccdmepefnjil` (tested). `npm run build` strips it from the upload |
 | OAuth client used by the extension | **New:** "fromGmail (Chrome Web Store)", `18106671709-pbam1m9ospfhiqb8edupm09bcts4sk2g`, type Chrome Extension, Item ID `jnefhllmmkkiedjpmnccccdmepefnjil`. The manifest now uses it |
 | Old OAuth client | "fromGmail", `18106671709-vhb3ugns8qe94bd21qjodnrc7o1ud5ua` (Item ID `eicdgijbbhhagjnakmgnagjpnapbgolm`). **Deleted on 2026-12-23** after its full ID was matched on its page. It can be restored for 30 days. Only the `pbam1…` client remains for fromGmail |
