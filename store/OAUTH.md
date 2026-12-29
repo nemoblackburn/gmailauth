@@ -19,7 +19,7 @@ The extension calls `chrome.identity.getAuthToken` with the OAuth client in
 | User cap | **2 / 100** used (lifetime, cannot be reset) |
 | Data access | Now **only** `gmail.readonly` (restricted). `userinfo.email` was removed, since the extension never requests it |
 | Branding | App name "fromGmail", support email set, logo uploaded, homepage `https://fromgmail.com`, privacy `https://www.fromgmail.com/privacy`, terms `https://www.fromgmail.com/terms`, authorized domain `fromgmail.com`. **Verified and published on 2026-12-23** ("Your branding has been verified and is being shown to users.") |
-| Verification Center | Data access: **"Your app's data access is under review."** Submitted on 2026-12-24 (see [What was submitted](#what-was-submitted-2026-12-24)) |
+| Verification Center | Data access: **"Your app's data access is under review."** Submitted on 2026-12-24 (see [What was submitted](#what-was-submitted-2026-12-24)). Demo video replaced and Google's 28 Dec email answered on 2026-12-29 (see [Reply to Google](#reply-to-googles-28-dec-email-2026-12-29)) |
 
 ### Verification blockers found in the console
 
@@ -107,7 +107,7 @@ options were Email backup/takeout, Email client, Email reporting and monitoring)
 
 > fromGmail is a Chrome extension with one feature: when a user is signing in to a website that has emailed them a one-time verification code, it finds that code in the user's Gmail and offers to fill it into the website's code field when the user clicks. To do this it reads the user's newest messages: it lists the 15 most recent message IDs, reads only the From header, date and labels of each, and downloads a message only if it arrived in the last 5 minutes and its sender can belong to the website being signed in to. It then reads that message's subject and body, because most services put the code only in the body. gmail.metadata is not sufficient because it does not expose message bodies; no narrower scope gives read access to message content. The extension never sends, modifies, labels or deletes email.
 
-**Data Access → Demo video**: https://youtu.be/U064SoyNo_0
+**Data Access → Demo video**: https://youtu.be/U064SoyNo_0 (replaced on 2026-12-29, see below; this video stays up, Unlisted, because the 24 Dec submission referenced it)
 
 **Additional info**
 
@@ -147,7 +147,54 @@ No case or reference number was shown. Google's emails go to the project's
 contact email and must be answered in the same thread before their stated
 deadline; the earlier submission lapsed because an email went unanswered.
 
-## Earlier drafts (superseded by the section above)
+## Reply to Google's 28 Dec email (2026-12-29)
+
+Google's email of 28 Dec 2026 on the thread "[Action Needed] OAuth Verification
+Request Acknowledgement" asked for a new demo video. On 29 Dec 2026:
+
+1. **New demo video**: https://youtu.be/aJSX-7PKHBw (Unlisted, 3:39). It shows
+   scope matching (store item ID, manifest, the Clients page and the Data access
+   page with only `gmail.readonly`), the consent screen with the access details
+   expanded, a Substack code offered and filled, a Dynamic code that is only in
+   the message body, and the extension's details view. The end card says the
+   extension reads only the sender, date and labels of the 15 newest messages:
+   labels are read because messages labelled `SENT` or `DRAFT` are skipped
+   (`getMessageMeta` and `findCodesForDomain` in `background.js`).
+2. **Console link changed**: Google Auth Platform → Data access → demo video,
+   from `https://youtu.be/U064SoyNo_0` to `https://youtu.be/aJSX-7PKHBw`, then
+   Save. The console asked only "Saving will update your verification request …
+   Are you sure you want to make these changes?" (Confirm). No new questions or
+   acknowledgements, the scope justification was unchanged, and Verification
+   Center still says "Your app's data access is under review."
+3. **Reply sent** at 14:35 on 29 Dec 2026 (Gmail's time), from the owner's Gmail,
+   as a reply on that thread to the reply-to address on Google's 28 Dec email,
+   with nobody else added. Plain text, no attachments, signed with the account's
+   display name under "Kind regards". Text:
+
+> Hello,
+>
+> Thank you for the review. Here is a new demonstration video: https://youtu.be/aJSX-7PKHBw
+>
+> It shows, in order:
+>
+> 1. Scope matching: the fromGmail Chrome extension (Chrome Web Store item jnefhllmmkkiedjpmnccccdmepefnjil; build 1.0.1, which has the same item ID, OAuth client and scope as the published 1.0.0), its manifest with OAuth client 18106671709-pbam1m9ospfhiqb8edupm09bcts4sk2g.apps.googleusercontent.com and the single scope https://www.googleapis.com/auth/gmail.readonly, that client on the Clients page of project gmailauthcode, and the project's Data access page, where gmail.readonly is the only scope requested.
+>
+> 2. The OAuth consent flow started from the extension: the account chooser, the unverified-app notice, and the consent screen requesting only "View your email messages and settings", with the access details expanded.
+>
+> 3. In-app functionality: a website (Substack) emails a sign-in code; fromGmail finds that email in Gmail, offers the code under the code boxes, and fills it when the user clicks the suggestion.
+>
+> 4. Why a narrower scope is not enough: a second site (Dynamic's demo login) sends its code from its login provider's address with the subject "Dynamic Demo login code"; the code appears only in the message body. gmail.metadata gives access to headers only, not the body, so fromGmail could not read this code with it. The video also shows that Substack's subject does contain its code, so for some senders the headers alone would suffice, but not for all.
+>
+> 5. Data minimisation: fromGmail checks only the sender, date and labels of the 15 newest messages, and opens a message only when it is under 5 minutes old and from a sender matching the site being signed in to; the extension's details view in the video shows this check. fromGmail runs entirely in the user's browser, with no server.
+>
+> 6. Source account impact: fromGmail requests only the read-only scope gmail.readonly. It never sends, deletes, labels or modifies email, so there is no write or delete action to show.
+>
+> Kind regards
+
+The video uploaded earlier the same day (`ua2sKyQ9YiE`) was deleted before the
+link change. Its end card said "sender and date", which left out labels.
+
+## Earlier drafts (superseded by the sections above)
 
 **App name concern.** Google requires the app name to uniquely identify your
 brand. "fromGmail" contains the Google trademark "Gmail", and Google could
