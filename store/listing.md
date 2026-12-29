@@ -6,6 +6,7 @@
 > - Package: `dist/fromgmail-1.0.1.zip`, built from `main` 050c2a9, sha256 `93563e4f2f9f821fed0580da9ea0cfad180a1294df3df27620e299202e40962b`.
 > - Draft check: the draft CRX was downloaded from the dashboard and unpacked. It matched the build except for what the store adds (`_metadata/` and `update_url` in the manifest). The draft showed version 1.0.1 with the same permissions as 1.0.0 (identity, storage, activeTab, scripting, host permission).
 > - Privacy tab: only the two justifications were changed. The dashboard asked nothing new. The remote-code question is no longer shown on the Privacy tab.
+> - **Not yet in the dashboard; enter with the next store submission:** the corrected "Narrow:" sentence in the detailed description below. It now says the extension reads the sender, time and labels, not "just the sender". The dashboard still has the old wording, which can't change while 1.0.1 is pending review.
 > - Store listing, distribution and test instructions were left unchanged.
 > - Submitted with "Publish automatically after it has passed review" ticked. The dashboard then showed "Status: Pending review" and "This draft is pending review", and the public listing still showed 1.0.0.
 
@@ -45,7 +46,7 @@ You can also open the popup to see the latest code for the site you're on and co
 
 PRIVATE BY DESIGN
 • Read-only: fromGmail can't send, delete or change your email.
-• Narrow: it checks only while a code field is on screen or the popup is open. It reads just the sender of your newest messages, and opens only mail from the site you're on that arrived in the last 5 minutes.
+• Narrow: it checks only while a code field is on screen or the popup is open. It reads only the sender, time and labels of your newest messages, and opens a message only if it arrived in the last 5 minutes from the site you're on.
 • Matched: codes are only offered on the site that sent them, another site of the same company (for example microsoft.com and live.com), or a site that uses a sign-in service (such as Dynamic or Privy) and is named in that service's email.
 • Local: your browser talks directly to Google. There is no fromGmail server, and codes and email content are never stored or sent anywhere.
 • No analytics, no tracking, no ads.
