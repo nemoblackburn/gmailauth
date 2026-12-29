@@ -67,7 +67,11 @@ function timeAgo(timestamp) {
   if (seconds < 60) return 'Just now';
   const minutes = Math.floor(seconds / 60);
   if (minutes === 1) return '1 min ago';
-  return `${minutes} min ago`;
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? '1 day ago' : `${days} days ago`;
 }
 
 function renderRecent(history) {
@@ -77,7 +81,7 @@ function renderRecent(history) {
   }
 
   recentList.innerHTML = history.map(item => `
-    <div class="recent-item">
+    <div class="recent-item" data-source="${escapeHtml(item.source)}">
       <div class="recent-item-left">
         <span class="recent-item-name">${escapeHtml(item.domain || 'Unknown')}</span>
         <span class="recent-item-time">${timeAgo(item.timestamp)}</span>
@@ -86,7 +90,7 @@ function renderRecent(history) {
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
           <path d="M2 6L5 9L10 3" stroke="#2DD4A8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        Filled
+        ${recentLabel(item)}
       </div>
     </div>
   `).join('');
@@ -142,13 +146,30 @@ async function checkStatus() {
   }
 }
 
-async function getRecentHistory() {
+// Sites where the user pressed "Copy code" here (chrome.storage.local).
+async function getCopiedHistory() {
   try {
     const result = await chrome.storage.local.get('recentFills');
     return result.recentFills || [];
   } catch {
     return [];
   }
+}
+
+// Sites where the suggestion on the page filled a code (chrome.storage.session,
+// written by the background; memory only).
+async function getPageFillHistory() {
+  try {
+    const result = await chrome.storage.session.get('recentPageFills');
+    return result.recentPageFills || [];
+  } catch {
+    return [];
+  }
+}
+
+async function getRecentHistory() {
+  const [copied, filled] = await Promise.all([getCopiedHistory(), getPageFillHistory()]);
+  return mergeRecent(copied, filled);
 }
 
 const confirmOverlay = document.getElementById('confirmOverlay');
@@ -245,7 +266,7 @@ btnAutofill.addEventListener('click', async () => {
     setTimeout(() => { btnAutofill.textContent = 'Copy code'; }, 1500);
 
     // Save to recent history
-    const history = await getRecentHistory();
+    const history = await getCopiedHistory();
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const domain = tab?.url ? new URL(tab.url).hostname : 'Unknown';
 

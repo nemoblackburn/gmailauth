@@ -531,6 +531,39 @@ function getDiagnostics(domain) {
 globalThis.fromgmailDiagnostics = getDiagnostics;
 
 // ---------------------------------------------------------------------------
+// Page fills for the popup's "Recent" list (memory only)
+
+// When a click on the in-page suggestion has filled a code, the content script
+// sends 'codeFilled'. Only the tab's hostname and the time are kept, in
+// chrome.storage.session, which Chrome holds in memory and clears when the
+// browser closes. Never the code, the email, its sender or subject.
+const PAGE_FILLS_KEY = 'recentPageFills';
+const PAGE_FILLS_LIMIT = 5;
+let pageFillWrites = Promise.resolve();
+
+function pageFillHost(sender) {
+  try {
+    const url = new URL(sender?.tab?.url || '');
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname : null;
+  } catch {
+    return null;
+  }
+}
+
+function recordPageFill(host, now = Date.now()) {
+  const write = pageFillWrites.then(async () => {
+    const stored = (await chrome.storage.session.get(PAGE_FILLS_KEY))[PAGE_FILLS_KEY];
+    const list = (Array.isArray(stored) ? stored : [])
+      .filter(item => item && typeof item.domain === 'string' && Number.isFinite(item.timestamp))
+      .map(({ domain, timestamp }) => ({ domain, timestamp }));
+    list.unshift({ domain: host, timestamp: now });
+    await chrome.storage.session.set({ [PAGE_FILLS_KEY]: list.slice(0, PAGE_FILLS_LIMIT) });
+  });
+  pageFillWrites = write.catch(() => {});
+  return write;
+}
+
+// ---------------------------------------------------------------------------
 // Lookup
 
 // options (from the content script, describing the code field and page):
@@ -642,6 +675,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return false;
   }
 
+  if (request.action === 'codeFilled') {
+    const host = pageFillHost(sender);
+    if (!host) { sendResponse({ ok: false }); return false; }
+    recordPageFill(host).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
+
   if (request.action === 'getDiagnostics') {
     sendResponse(getDiagnostics(request.domain));
     return false;
@@ -667,6 +707,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         diagnostics.length = 0;
         chrome.identity.clearAllCachedAuthTokens(() => {
           chrome.storage.local.remove(['authCached', 'recentFills']);
+          Promise.resolve(chrome.storage.session.remove(PAGE_FILLS_KEY)).catch(() => {});
           sendResponse({ disconnected: true });
         });
       };

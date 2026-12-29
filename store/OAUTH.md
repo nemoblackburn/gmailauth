@@ -194,6 +194,26 @@ Request Acknowledgement" asked for a new demo video. On 29 Dec 2026:
 The video uploaded earlier the same day (`ua2sKyQ9YiE`) was deleted before the
 link change. Its end card said "sender and date", which left out labels.
 
+## Privacy policy change (2026-12-29)
+
+While the review is open, the privacy policy at `https://www.fromgmail.com/privacy`
+changed on 29 Dec 2026 (new effective date: December 29, 2026). The popup's
+"Recent" list now also shows sites where a click on the in-page suggestion filled
+a code. For that, the extension keeps the site's hostname and the time of the fill,
+up to 5 entries, in `chrome.storage.session`. That storage is kept in memory, never
+written to disk, and cleared when the browser closes or on Disconnect. No code, email
+content or sender is kept.
+
+- No new scope, permission or host access. No change to how Gmail data is read.
+- Policy lines added or changed: a new in-memory bullet in "How Google user data is
+  processed", a note under "Data stored on your device", the "Website content"
+  paragraph (the fill notice passed to the background worker), "Your rights and
+  controls" (Disconnect also clears session storage) and "Data retention".
+- This ships with 1.0.1, which is not uploaded yet. The published 1.0.0 doesn't
+  record page fills.
+- Store texts to re-enter at upload: the Host permission and storage justifications
+  in `store/listing.md`.
+
 ## Earlier drafts (superseded by the sections above)
 
 **App name concern.** Google requires the app name to uniquely identify your
