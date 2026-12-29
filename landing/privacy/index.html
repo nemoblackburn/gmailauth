@@ -127,7 +127,7 @@
 
   <main class="content">
     <h1>Privacy Policy</h1>
-    <p class="date">Effective date: December 24, 2026</p>
+    <p class="date">Effective date: December 29, 2026</p>
 
     <p>fromGmail ("we", "our", "the extension") is a Chrome browser extension developed and operated by fromGmail. It finds the verification code a website has just emailed you in your Gmail inbox and fills it in on that website. Your privacy is fundamental to how we built this product.</p>
 
@@ -151,6 +151,7 @@
       <li>To avoid downloading the same message repeatedly, the extension keeps what it read from recent messages (sender, received time and, for messages it downloaded, the subject and text) <strong>in memory only</strong>, for at most 6 minutes. This memory is cleared when Chrome stops the extension's background worker, when you disconnect, or when you close the browser.</li>
       <li>For troubleshooting, the extension also keeps a short summary of its last 10 checks <strong>in memory only</strong>: the website address, how many recent messages it saw, each message's sender domain and age, whether it matched, and the length of any code found (never the code, subject or text). You can see it under &ldquo;Not working? Show details&rdquo; in the popup. It is never sent anywhere and is cleared with the rest of memory.</li>
       <li>The code is filled into the page only when you click it (or copy it from the popup).</li>
+      <li>When clicking the suggestion fills a code into a page, the extension keeps the <strong>website address</strong> (for example, github.com) and the <strong>time of that fill</strong> for the popup's &ldquo;Recent&rdquo; list, up to 5 entries, <strong>in memory only</strong> (Chrome's session storage, which is not written to disk). Never the code or anything from the email. They are kept until you close the browser or disconnect.</li>
       <li><strong>Verification codes, email content, subjects and sender information are never written to disk</strong> or to extension storage.</li>
     </ul>
 
@@ -160,10 +161,11 @@
       <li>A flag recording that you have connected Gmail, so the popup opens in the right state.</li>
       <li>A "Recent" list of up to 5 entries, each holding the <strong>website address</strong> (for example, github.com) and the time at which you copied a code from the popup.</li>
     </ul>
+    <p>The popup's &ldquo;Recent&rdquo; list also shows the websites where clicking the suggestion filled a code; those entries are kept in memory only, as described above, and are not stored on disk.</p>
     <p>Both are deleted when you click Disconnect in the popup or remove the extension. Your Google sign-in token is held by Chrome's built-in identity system, not by fromGmail.</p>
 
     <h2>Website content</h2>
-    <p>To notice verification-code fields, the extension's content script runs on the pages you visit. It looks only at form inputs, their labels and nearby text to decide whether a field is a code field (and whether the page says the code was sent by text message or comes from an authenticator app, in which case it shows nothing and does not check Gmail), and at the page's markup (the addresses of its scripts, stylesheets, images and frames, and the elements a sign-in widget adds) to recognise sign-in services embedded in the page (such as Dynamic or Privy), whose emails come from the service rather than the website. It does not look at the page's network activity. Only the name of a recognised sign-in service, and for skipped fields the reason (text message or authenticator app), is passed to the extension's background worker. It does not record, store, or transmit page content or your browsing history. The address of the current website is used locally to match it against incoming emails.</p>
+    <p>To notice verification-code fields, the extension's content script runs on the pages you visit. It looks only at form inputs, their labels and nearby text to decide whether a field is a code field (and whether the page says the code was sent by text message or comes from an authenticator app, in which case it shows nothing and does not check Gmail), and at the page's markup (the addresses of its scripts, stylesheets, images and frames, and the elements a sign-in widget adds) to recognise sign-in services embedded in the page (such as Dynamic or Privy), whose emails come from the service rather than the website. It does not look at the page's network activity. Only the name of a recognised sign-in service, for skipped fields the reason (text message or authenticator app), and, when your click on the suggestion has filled the field, a notice that a fill happened (without the code) are passed to the extension's background worker. Apart from the address and time of such a fill, kept in memory for the &ldquo;Recent&rdquo; list as described above, it does not record or store page content or your browsing history, and it transmits none of it. The address of the current website is used locally to match it against incoming emails.</p>
 
     <h2>Data collection</h2>
     <p><strong>We do not collect any of your data.</strong> Specifically:</p>
@@ -207,7 +209,7 @@
     </ul>
 
     <h2>Data retention</h2>
-    <p>We hold no data, so there is nothing for us to retain. On your device, parsed email details live in memory for at most 6 minutes, the troubleshooting summary lives in memory until the background worker stops, and the connected flag and "Recent" list stay in local extension storage until you disconnect or remove the extension.</p>
+    <p>We hold no data, so there is nothing for us to retain. On your device, parsed email details live in memory for at most 6 minutes, the troubleshooting summary lives in memory until the background worker stops, the addresses and times of page fills live in session memory until you close the browser or disconnect, and the connected flag and "Recent" list stay in local extension storage until you disconnect or remove the extension.</p>
 
     <h2>Data security</h2>
     <p>All communication with Google occurs over encrypted HTTPS connections. Authentication is handled by Google's OAuth 2.0 flow through Chrome's built-in identity system; fromGmail never sees your Google password. Because no data is sent to us, there is no fromGmail database that could be breached.</p>
@@ -215,7 +217,7 @@
     <h2>Your rights and controls</h2>
     <p>You can stop all access at any time by:</p>
     <ul>
-      <li>Clicking <strong>Connected &rarr; Disconnect</strong> in the fromGmail popup, which revokes the token with Google and clears local storage.</li>
+      <li>Clicking <strong>Connected &rarr; Disconnect</strong> in the fromGmail popup, which revokes the token with Google and clears the extension's local and session storage.</li>
       <li>Removing the extension from Chrome.</li>
       <li>Revoking access at <a href="https://myaccount.google.com/permissions">Google Account Permissions</a>.</li>
     </ul>

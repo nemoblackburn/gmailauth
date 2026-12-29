@@ -82,6 +82,8 @@ fromGmail has one purpose: when a website emails you a sign-in verification code
 
 These are the exact texts saved in the dashboard draft (Privacy tab), in the dashboard's order.
 
+> **To re-enter at the 1.0.1 upload (changed 2026-12-29, not yet in the dashboard):** the **Host permission** and **storage** justifications below. They now cover page fills being listed in the popup's "Recent" list (hostname and time, in `chrome.storage.session`). The other justifications, the single purpose, the data types ticked and the certifications are unchanged.
+
 **activeTab**
 
 ```
@@ -91,7 +93,7 @@ When the user clicks the fromGmail toolbar icon, activeTab gives the popup tempo
 **Host permission** (the dashboard asks for this because of the content script's `matches: ["<all_urls>"]`; `host_permissions` is empty)
 
 ```
-The extension declares no host_permissions. This is the content script's <all_urls> match pattern. Verification-code fields appear on whatever website the user is signing in to, so the content script has to run on all sites to notice them. On each page it only looks at form inputs, their labels and nearby form text to decide whether a field is a code field, and at the page's markup (addresses of its scripts, stylesheets, images and frames, and elements a sign-in widget adds) to recognise embedded sign-in services (such as Dynamic or Privy) that email codes from their own domain. It does not look at network activity. Only the service's name is passed to the background worker. When one is present and Gmail is connected, it asks the extension for a code matching the current site's domain and shows it under the field. The code is filled in only when the user clicks it. Page content is not stored or sent anywhere.
+The extension declares no host_permissions. This is the content script's <all_urls> match pattern. Code fields appear on whatever site the user is signing in to, so the content script runs on all sites to notice them. On each page it only looks at form inputs, their labels and nearby text to decide whether a field is a code field, and at the page's markup (addresses of scripts, stylesheets, images and frames, and sign-in widget elements) to recognise embedded sign-in services (such as Dynamic or Privy) that email codes from their own domain. It does not look at network activity. It passes the background only the service's name, why a field was skipped (code sent by SMS or an authenticator app), and that a click filled a code (never the code). The code is filled in only when the user clicks it. Page content is not stored or sent anywhere; after a fill, only the site's hostname and the time are kept in memory for the popup's "Recent" list.
 ```
 
 **identity**
@@ -109,7 +111,7 @@ Used only right after the user clicks "Connect Gmail": if the active tab was ope
 **storage**
 
 ```
-chrome.storage.local holds two things on the user's device: a "connected" flag, so the popup and content scripts know whether Gmail is connected, and a "Recent" list of up to 5 entries (website hostname and time) recorded when the user copies a code from the popup. Verification codes and email content are never stored. Both values are deleted when the user clicks Disconnect.
+chrome.storage.local holds two things on the user's device: a "connected" flag, so the popup and content scripts know whether Gmail is connected, and a "Recent" list of up to 5 entries (website hostname and time) recorded when the user copies a code from the popup. chrome.storage.session, which Chrome keeps in memory and clears when the browser closes, holds up to 5 more entries (website hostname and time) recorded when the user's click on the in-page suggestion fills a code; the popup's "Recent" list shows both. Verification codes and email content are never stored. All of these are deleted when the user clicks Disconnect.
 ```
 
 Why `activeTab` stays: a test loading the package in Chromium showed that, without a user gesture, an extension page can neither read the tab URL nor inject into the tab. The `<all_urls>` content-script match doesn't grant either. The popup relies on the access `activeTab` grants when the toolbar icon is clicked. (Gmail API and token-revocation requests need no host permission because Google's endpoints allow CORS.)
@@ -124,8 +126,8 @@ Why `activeTab` stays: a test loading the package in Chromium showed that, witho
 |---|---|---|
 | Personal communications (emails) | **Yes** | `background.js` lists the 15 newest message IDs and reads only the From header, received time and labels of each (`format=metadata`, `fields` restricted). For messages from the last 5 minutes whose sender can belong to the current site (same domain, same company, a sign-in service the page loads, or an email-delivery service), it downloads the message and reads subject and text (plain and HTML-as-text) to find a code (4–8 digits, or 4–12 letters/mixed). What it read is cached in service-worker memory for up to 6 minutes. A troubleshooting summary of the last 10 checks (site, sender domains, match results, code lengths; no codes or text) is kept in memory too. Nothing is written to disk or sent anywhere except the requests to Google. |
 | Authentication information | **Yes** | The extracted one-time codes are verification codes. They are shown to the user and filled into the page only when the user clicks. They are never stored. The Google OAuth token is managed by Chrome's identity API. |
-| Website content | Read locally, not collected | `content.js` looks at input attributes, labels and nearby form text on the current page to recognise code fields, and at the page's markup (addresses in script/link/iframe/img elements and sign-in widget markers) to recognise embedded sign-in services; network activity is not read, and only the service name, e.g. "dynamic", is passed to the background. Nothing is stored or transmitted. |
-| Web history | Stored locally only | The popup's "Recent" list keeps up to 5 hostnames with timestamps in `chrome.storage.local`. It never leaves the device and is cleared on Disconnect. |
+| Website content | Read locally, not collected | `content.js` looks at input attributes, labels and nearby form text on the current page to recognise code fields, and at the page's markup (addresses in script/link/iframe/img elements and sign-in widget markers) to recognise embedded sign-in services; network activity is not read, and only the service name, e.g. "dynamic", the reason a field was skipped, and a notice that the user's click filled a code (no code) are passed to the background. No page content is stored or transmitted. |
+| Web history | Stored locally only | The popup's "Recent" list: up to 5 hostnames with timestamps in `chrome.storage.local` (sites where the user copied a code from the popup) and up to 5 in `chrome.storage.session` (sites where a click on the in-page suggestion filled a code; in memory only, cleared when the browser closes). It never leaves the device and is cleared on Disconnect. |
 | PII, health, financial, location, user activity | No | Not accessed. |
 
 **Owner decision (2026-12-23):** tick **Personal communications**, **Authentication information**, **Website content** and **Web history**. Chrome's [user data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) says disclosure applies even when data is only processed on the device.
@@ -136,7 +138,7 @@ Why `activeTab` stays: a test loading the package in Chromium showed that, witho
 - I do not use or transfer user data to determine creditworthiness or for lending purposes
 
 **Privacy policy URL:** `https://www.fromgmail.com/privacy`
-(Live at that URL since PR #7 deployed, effective December 23, 2026.)
+(Live at that URL since PR #7 deployed. Effective date December 29, 2026, after page fills were added to the "Recent" list in memory.)
 
 ---
 

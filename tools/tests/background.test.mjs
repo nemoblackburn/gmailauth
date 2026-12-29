@@ -11,7 +11,7 @@ const PSL_SRC = readFileSync(new URL('../../chrome-auth-autofill/psl.js', import
 const json = (v) => JSON.parse(JSON.stringify(v));
 
 export function load({ token = 'tok', messages = [], failFirst = null } = {}) {
-  const calls = { fetch: [], interactive: [], listener: null, removed: [], removedTokens: [] };
+  const calls = { fetch: [], interactive: [], listener: null, removed: [], removedTokens: [], session: {}, sessionRemoved: [], localSets: [] };
   let tokenNow = token;
   const chrome = {
     runtime: { lastError: undefined, onMessage: { addListener: (fn) => { calls.listener = fn; } } },
@@ -20,7 +20,14 @@ export function load({ token = 'tok', messages = [], failFirst = null } = {}) {
       removeCachedAuthToken: (o, cb) => { calls.removedTokens.push(o.token); tokenNow = 'fresh'; cb(); },
       clearAllCachedAuthTokens: (cb) => cb(),
     },
-    storage: { local: { remove: (k) => calls.removed.push(k) } },
+    storage: {
+      local: { remove: (k) => calls.removed.push(k), set: (v) => { calls.localSets.push(v); return Promise.resolve(); } },
+      session: {
+        get: async (k) => (k in calls.session ? { [k]: JSON.parse(JSON.stringify(calls.session[k])) } : {}),
+        set: async (v) => { Object.assign(calls.session, JSON.parse(JSON.stringify(v))); },
+        remove: async (k) => { calls.sessionRemoved.push(k); for (const key of [].concat(k)) delete calls.session[key]; },
+      },
+    },
   };
   const byId = Object.fromEntries(messages.map(m => [m.id, m]));
   let failures = failFirst ? failFirst.count : 0;
@@ -49,7 +56,7 @@ export function load({ token = 'tok', messages = [], failFirst = null } = {}) {
   return { ctx, calls };
 }
 
-const send = (calls, msg) => new Promise((resolve) => calls.listener(msg, {}, resolve));
+const send = (calls, msg, sender = {}) => new Promise((resolve) => calls.listener(msg, sender, resolve));
 const lookup = async (site, fixtures, opts = {}) => {
   const { ctx, calls } = load({ messages: fixtures.map(f => FIXTURES[f]()), ...opts });
   const res = await send(calls, { action: 'findCodes', domain: site, afterTimestamp: Date.now() - 300000, expectedLength: opts.expectedLength || 0, expectedCharset: opts.expectedCharset || null, pageProviders: opts.pageProviders || [] });
@@ -253,6 +260,61 @@ test('disconnect revokes the token via POST and clears stored state and memory',
   assert.equal(revoke.init.body, 'token=tok');
   assert.equal(JSON.stringify(calls.removed), JSON.stringify([['authCached', 'recentFills']]));
   assert.equal(ctx.getDiagnostics('chatgpt.com'), null);
+});
+
+// --- Page fills for the popup's Recent list -----------------------------------
+
+const tabSender = (url) => ({ id: 'ext', tab: { id: 7, url }, url });
+
+test('a page fill records only the tab hostname and time, in session storage', async () => {
+  const { calls } = load();
+  const before = Date.now();
+  const res = await send(calls, { action: 'codeFilled', code: '417382', subject: 'Your code', sender: 'noreply@openai.com' }, tabSender('https://auth.openai.com/email-verification?x=1'));
+  assert.equal(res.ok, true);
+  const list = calls.session.recentPageFills;
+  assert.equal(list.length, 1);
+  assert.deepEqual(Object.keys(list[0]).sort(), ['domain', 'timestamp']);
+  assert.equal(list[0].domain, 'auth.openai.com');
+  assert.ok(list[0].timestamp >= before && list[0].timestamp <= Date.now());
+  const text = JSON.stringify(calls.session);
+  for (const secret of ['417382', 'Your code', 'noreply', 'openai.com/email', '?x=1']) assert.equal(text.includes(secret), false, secret);
+  assert.deepEqual(calls.localSets, [], 'nothing new written to chrome.storage.local');
+});
+
+test('page fills are kept newest first and capped at 5', async () => {
+  const { calls } = load();
+  for (let i = 1; i <= 7; i++) await send(calls, { action: 'codeFilled' }, tabSender(`https://site${i}.example/login`));
+  assert.deepEqual(calls.session.recentPageFills.map(e => e.domain), ['site7.example', 'site6.example', 'site5.example', 'site4.example', 'site3.example']);
+});
+
+test('concurrent page fills are all recorded', async () => {
+  const { calls } = load();
+  await Promise.all([1, 2, 3].map(i => send(calls, { action: 'codeFilled' }, tabSender(`https://c${i}.example/`))));
+  assert.equal(calls.session.recentPageFills.length, 3);
+});
+
+test('a fill message without a web page tab records nothing', async () => {
+  const { calls } = load();
+  for (const sender of [{}, { id: 'ext', url: 'chrome-extension://x/popup.html' }, tabSender('chrome://settings/'), tabSender('not a url')]) {
+    assert.equal((await send(calls, { action: 'codeFilled' }, sender)).ok, false);
+  }
+  assert.equal('recentPageFills' in calls.session, false);
+});
+
+test('looking up codes (an offer) records no page fill', async () => {
+  const { calls } = await lookup('chatgpt.com', ['openai']);
+  assert.equal('recentPageFills' in calls.session, false);
+});
+
+test('disconnect clears page fills in session storage as well as stored state', async () => {
+  const { calls } = load();
+  await send(calls, { action: 'codeFilled' }, tabSender('https://auth.openai.com/'));
+  assert.equal(calls.session.recentPageFills.length, 1);
+  await send(calls, { action: 'disconnect' });
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(JSON.stringify(calls.removed), JSON.stringify([['authCached', 'recentFills']]));
+  assert.deepEqual(calls.sessionRemoved, ['recentPageFills']);
+  assert.equal('recentPageFills' in calls.session, false);
 });
 
 test('only the authenticate action requests an interactive token', async () => {

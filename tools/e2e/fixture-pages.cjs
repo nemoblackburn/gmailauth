@@ -379,6 +379,49 @@ function stubSource(messages) {
     await popup.close(); await site.close();
   });
 
+  // --- The popup's Recent list: page fills (session) and copies (local) ------
+  await run('an offer records nothing; a fill records the site and time only; popup lists both', async () => {
+    await sw.evaluate(() => Promise.all([chrome.storage.session.clear(), chrome.storage.local.remove('recentFills')]));
+    await setMail([...background, 'htmlOnly']);
+    const p = await ctx.newPage();
+    await p.goto('https://login.acme-example.com/verify');
+    await p.waitForSelector(SUGGESTION, { timeout: 10000 });
+    await p.waitForTimeout(1000);
+    // Offered but not clicked: nothing recorded.
+    assert.deepEqual(await sw.evaluate(() => chrome.storage.session.get(null)), {});
+    await p.click(`${SUGGESTION} .auth-code-button`);
+    assert.equal(await p.inputValue('#otp'), '582916');
+    let session = {};
+    for (let i = 0; i < 20 && !session.recentPageFills; i++) { await p.waitForTimeout(100); session = await sw.evaluate(() => chrome.storage.session.get(null)); }
+    assert.deepEqual(Object.keys(session), ['recentPageFills']);
+    assert.equal(session.recentPageFills.length, 1);
+    assert.deepEqual(Object.keys(session.recentPageFills[0]).sort(), ['domain', 'timestamp']);
+    assert.equal(session.recentPageFills[0].domain, 'login.acme-example.com');
+    assert.equal(/582916|Acme|noreply|@/.test(JSON.stringify(session)), false);
+    // Nothing new on disk: chrome.storage.local still holds only the connected flag.
+    assert.deepEqual(Object.keys(await sw.evaluate(() => chrome.storage.local.get(null))), ['authCached']);
+    await p.close();
+
+    // An older copy from the popup's Copy button, then open the popup.
+    await sw.evaluate(() => chrome.storage.local.set({ recentFills: [{ domain: 'github.com', timestamp: Date.now() - 3 * 3600 * 1000 }] }));
+    const popup = await ctx.newPage();
+    await popup.goto(`chrome-extension://${extId}/popup.html`);
+    await popup.waitForSelector('#recentList .recent-item', { timeout: 10000 });
+    const rows = await popup.$$eval('#recentList .recent-item', els => els.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+    assert.equal(rows.length, 2);
+    assert.match(rows[0], /^login\.acme-example\.com Just now Filled$/);
+    assert.match(rows[1], /^github\.com 3 hours ago Copied$/);
+    await popup.screenshot({ path: path.join(os.tmpdir(), 'fromgmail-recent.png') });
+
+    // Disconnect clears both lists.
+    await popup.evaluate(() => chrome.runtime.sendMessage({ action: 'disconnect' }));
+    await popup.waitForTimeout(300);
+    assert.deepEqual(await sw.evaluate(() => chrome.storage.session.get(null)), {});
+    assert.equal('recentFills' in await sw.evaluate(() => chrome.storage.local.get(null)), false);
+    await popup.close();
+    await sw.evaluate(() => chrome.storage.local.set({ authCached: true }));
+  });
+
   // Gmail calls made by all of the above (request counts only).
   const calls = await sw.evaluate(() => __stub.calls);
   clearInterval(keep);

@@ -434,8 +434,9 @@ function showAutofillSuggestion(field, codeData) {
       e.preventDefault();
       e.stopPropagation();
       const code = button.getAttribute('data-code');
-      fillCode(field, code);
+      const filling = fillCode(field, code);
       onCodeFilled();
+      filling.then(filled => { if (filled) notePageFill(); });
     });
   });
 
@@ -494,13 +495,26 @@ async function fillCode(field, code) {
         await new Promise(r => setTimeout(r, 15));
       }
     }
-    log(boxesHold(boxes, code) ? '✓ Filled code into per-character inputs' : '⚠️ Per-character inputs did not take the code');
-    return;
+    const held = boxesHold(boxes, code);
+    log(held ? '✓ Filled code into per-character inputs' : '⚠️ Per-character inputs did not take the code');
+    return held;
   }
 
   // Standard single-field fill
   field.focus();
   setInputValue(field, code);
+  await new Promise(r => setTimeout(r, 60));
+  return field.value === code;
+}
+
+// Tells the background that a click on the suggestion filled the field, so
+// the popup's "Recent" list can show this site. Carries no code and no email
+// data: the background takes the site from the sending tab and keeps only its
+// hostname and the time, in chrome.storage.session (memory only).
+function notePageFill() {
+  try {
+    chrome.runtime.sendMessage({ action: 'codeFilled' }, () => void chrome.runtime.lastError);
+  } catch {}
 }
 
 function getCompletedCode(field) {

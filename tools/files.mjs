@@ -11,6 +11,7 @@ export const PACKAGE_FILES = [
   'content.js',
   'popup.html',
   'popup.js',
+  'recent.js',
   'styles/autofill.css',
   'fonts/fonts.css',
   'fonts/Inter-latin.woff2',
