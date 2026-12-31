@@ -22,6 +22,15 @@ const AUTOFILL_SUPPRESSION_MS = 15000;
 // are ignored anyway, and this keeps idle tabs from using Gmail API quota.
 const MAX_POLL_MS = 5 * 60 * 1000;
 const pollTimedOutFields = new WeakSet();
+// When each code field was first seen on this page. A code whose sender is not
+// tied to this site is only offered if it arrived after (or just before) the
+// field appeared, so older codes for other sites stay out.
+const fieldFirstSeen = new WeakMap();
+const UNMATCHED_SLACK_MS = 60 * 1000;
+function firstSeenAt(field) {
+  if (!fieldFirstSeen.has(field)) fieldFirstSeen.set(field, Date.now());
+  return fieldFirstSeen.get(field);
+}
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, ch => ({
@@ -387,6 +396,9 @@ function showAutofillSuggestion(field, codeData) {
   const suggestion = document.createElement('div');
   suggestion.id = 'gmail-auth-autofill-suggestion';
   suggestion.className = 'gmail-auth-autofill-suggestion';
+  // An unmatched offer keeps polling, so this site's own code replaces it.
+  suggestion.dataset.matched = String(codeData[0].matched !== false);
+  suggestion.dataset.key = suggestionKey(codeData[0]);
 
   const rect = field.getBoundingClientRect();
 
@@ -421,9 +433,10 @@ function showAutofillSuggestion(field, codeData) {
         </button>
       `).join('')}
     </div>
-    <div class="auth-suggestion-info">
-      ${escapeHtml([mostRecentCode.senderName, mostRecentCode.senderDomain].filter(Boolean).join(' · '))}
+    <div class="auth-suggestion-info${mostRecentCode.matched === false ? ' auth-suggestion-unmatched' : ''}">
+      ${mostRecentCode.matched === false ? 'From ' : ''}${escapeHtml([mostRecentCode.senderName, mostRecentCode.senderDomain].filter(Boolean).join(' · '))}
     </div>
+    ${mostRecentCode.matched === false ? `<div class="auth-suggestion-warning">Not sent by ${escapeHtml(mostRecentCode.site || currentDomain)}. Use it only if you asked this sender for a code.</div>` : ''}
   `;
 
   document.body.appendChild(suggestion);
@@ -444,6 +457,10 @@ function showAutofillSuggestion(field, codeData) {
   setTimeout(() => {
     document.addEventListener('click', onOutsideClick);
   }, 100);
+}
+
+function suggestionKey(item) {
+  return `${item.timestamp}|${item.senderDomain}|${item.matched !== false}`;
 }
 
 function onOutsideClick(e) {
@@ -583,7 +600,11 @@ async function onFieldFocus(field, { showLoading = false } = {}) {
       afterTimestamp: Date.now() - 5 * 60 * 1000,
       expectedLength: expectedCodeLength(field),
       expectedCharset: expectedCodeCharset(field),
-      pageProviders: detectPageProviders()
+      pageProviders: detectPageProviders(),
+      // An email-code field is on screen: fresh codes may be offered even when
+      // the sender is not tied to this site (the suggestion then says so).
+      mode: 'field',
+      unmatchedAfter: firstSeenAt(field) - UNMATCHED_SLACK_MS
     });
 
     log('📬 Response from background:', response);
@@ -596,6 +617,8 @@ async function onFieldFocus(field, { showLoading = false } = {}) {
     }
 
     if (response && response.length > 0) {
+      const shown = document.getElementById('gmail-auth-autofill-suggestion');
+      if (shown && shown.dataset.key === suggestionKey(response[0])) return; // unchanged
       log('✅ Showing autofill suggestion');
       showAutofillSuggestion(field, response);
     } else {
@@ -664,8 +687,10 @@ function attachListeners() {
           stopPolling();
           return;
         }
-        // Only check while the tab is visible and no suggestion is shown yet
-        if (!document.hidden && !document.getElementById('gmail-auth-autofill-suggestion')) {
+        // Only check while the tab is visible and no suggestion is shown yet,
+        // or the one shown is from a sender not tied to this site.
+        const shown = document.getElementById('gmail-auth-autofill-suggestion');
+        if (!document.hidden && (!shown || shown.dataset.matched === 'false')) {
           await onFieldFocus(firstField, { showLoading: true });
           const waiting = Date.now() - pollStartedAt > 20000;
           const label = document.querySelector('#gmail-auth-autofill-loading .auth-loading-text');

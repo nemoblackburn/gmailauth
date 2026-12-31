@@ -59,7 +59,7 @@ export function load({ token = 'tok', messages = [], failFirst = null } = {}) {
 const send = (calls, msg, sender = {}) => new Promise((resolve) => calls.listener(msg, sender, resolve));
 const lookup = async (site, fixtures, opts = {}) => {
   const { ctx, calls } = load({ messages: fixtures.map(f => FIXTURES[f]()), ...opts });
-  const res = await send(calls, { action: 'findCodes', domain: site, afterTimestamp: Date.now() - 300000, expectedLength: opts.expectedLength || 0, expectedCharset: opts.expectedCharset || null, pageProviders: opts.pageProviders || [] });
+  const res = await send(calls, { action: 'findCodes', domain: site, afterTimestamp: Date.now() - 300000, expectedLength: opts.expectedLength || 0, expectedCharset: opts.expectedCharset || null, pageProviders: opts.pageProviders || [], mode: opts.mode, unmatchedAfter: opts.unmatchedAfter });
   return { res: json(res), ctx, calls };
 };
 const codesOf = (res) => res.map(r => r.codes[0]);
@@ -463,4 +463,83 @@ test('user-made pages on a company domain are not the company', () => {
   }
   assert.equal(ctx.matchReason('accounts.google.com', 'accounts.google.com'), 'same-domain');
   assert.equal(ctx.matchReason('accountprotection.microsoft.com', 'login.microsoftonline.com'), 'same-company');
+});
+
+
+// --- Field mode: fresh codes offered unless blocked ------------------------------
+
+const fieldLookup = (site, fixtures, opts = {}) => lookup(site, fixtures, { ...opts, mode: 'field' });
+const fullFetches = (calls) => calls.fetch.filter(c => c.url.includes('format=full')).map(c => new URL(c.url).pathname.split('/').pop());
+
+test('field mode offers a shared-sender code on an unrelated page, marked unmatched with the sender', async () => {
+  const { res } = await fieldLookup('fellows.example-foundation.org', ['hostedShared']);
+  assert.deepEqual(codesOf(res), ['730418']);
+  assert.equal(res[0].matched, false);
+  assert.equal(res[0].senderDomain, 'workos-mail.com');
+  assert.equal(res[0].senderName, 'Northwind Fellows');
+  assert.equal(res[0].site, 'example-foundation.org');
+});
+
+test('site mode (popup) keeps the strict rule: no unmatched codes', async () => {
+  const { res } = await lookup('fellows.example-foundation.org', ['hostedShared']);
+  assert.deepEqual(res, []);
+});
+
+test('field mode offers an unknown own-domain sender unmatched', async () => {
+  const { res } = await fieldLookup('app.other-site.test', ['ownDomainOther']);
+  assert.deepEqual(codesOf(res), ['518230']);
+  assert.equal(res[0].matched, false);
+});
+
+test('a matching sender wins over a newer unmatched code', async () => {
+  const older = { ...FIXTURES.htmlOnly(), internalDate: String(Date.now() - 4 * 60000) };
+  const newer = { ...FIXTURES.hostedShared(), internalDate: String(Date.now() - 20000) };
+  const { calls } = load({ messages: [newer, older] });
+  const res = json(await send(calls, { action: 'findCodes', domain: 'login.acme-example.com', afterTimestamp: Date.now() - 300000, mode: 'field' }));
+  assert.deepEqual(res.map(r => [r.codes[0], r.matched]), [['582916', true], ['730418', false]]);
+});
+
+test('with no matching sender, the newest unmatched code comes first', async () => {
+  const { res } = await fieldLookup('unrelated.example', ['ownDomainOther', 'hostedShared']);
+  assert.deepEqual(codesOf(res), ['730418', '518230']);
+});
+
+test('field mode never offers codes from well-known sites, personal mailboxes or on user-content pages', async () => {
+  const phish = await fieldLookup('chatgpt-login.example', ['openai']);
+  assert.deepEqual(phish.res, []);
+  assert.deepEqual(fullFetches(phish.calls), [], 'blocked sender: body not opened');
+  const friend = await fieldLookup('unrelated.example', ['personal']);
+  assert.deepEqual(friend.res, []);
+  assert.deepEqual(fullFetches(friend.calls), []);
+  const userContent = await fieldLookup('sites.google.com', ['hostedShared']);
+  assert.deepEqual(userContent.res, []);
+  assert.deepEqual(fullFetches(userContent.calls), []);
+  const d = await send(phish.calls, { action: 'getDiagnostics', domain: 'chatgpt-login.example' });
+  assert.equal(d.messages[0].matched, 'blocked: openai.com is another site');
+});
+
+test('field mode opens only fresh, incoming, unblocked messages', async () => {
+  const { calls } = await fieldLookup('unrelated.example', ['hostedShared', 'hostedOld', 'sent', 'openai', 'personal', 'ownDomainOther']);
+  assert.deepEqual(fullFetches(calls).sort(), ['hosted1', 'own1']);
+});
+
+test('field mode never offers a code from mail that does not read like a code email', async () => {
+  const { res } = await fieldLookup('unrelated.example', ['shipping', 'noticeOnly', 'newsletter']);
+  assert.deepEqual(res, []);
+});
+
+
+test('field mode skips unmatched codes that arrived before the code field appeared, without opening them', async () => {
+  const fieldSeen = Date.now() - 30000; // field appeared 30 s ago; hostedShared arrived 60 s ago
+  const early = await fieldLookup('unrelated.example', ['hostedShared'], { unmatchedAfter: fieldSeen - 10000 });
+  assert.deepEqual(early.res, []);
+  assert.deepEqual(fullFetches(early.calls), []);
+  const d = await send(early.calls, { action: 'getDiagnostics', domain: 'unrelated.example' });
+  assert.equal(d.messages[0].matched, 'no: arrived before the code field appeared');
+  // A matching sender is not subject to that limit.
+  const matched = await fieldLookup('login.acme-example.com', ['htmlOnly'], { unmatchedAfter: Date.now() });
+  assert.deepEqual(codesOf(matched.res), ['582916']);
+  // Within the minute's slack it is offered.
+  const ok = await fieldLookup('unrelated.example', ['hostedShared'], { unmatchedAfter: Date.now() - 90000 });
+  assert.deepEqual(codesOf(ok.res), ['730418']);
 });

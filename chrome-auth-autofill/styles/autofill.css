@@ -75,6 +75,18 @@
   border-top: 1px solid #2a2a3a;
 }
 
+.auth-suggestion-info.auth-suggestion-unmatched {
+  color: #d6d6e0;
+  font-size: 12px;
+}
+
+.auth-suggestion-warning {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #f2c14e;
+  padding-top: 6px;
+}
+
 /* Loading state */
 .auth-loading-text {
   font-size: 12px;

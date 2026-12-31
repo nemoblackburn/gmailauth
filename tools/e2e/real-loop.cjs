@@ -52,6 +52,8 @@ const SITES = {
   dynamic: { senders: ['dynamic.xyz', 'dynamicauth.com', 'dynamic.dev'], drive: flow({ url: 'https://playground.dynamic.xyz/' }) },
   tapestry: { senders: ['dynamic.xyz', 'dynamicauth.com', 'usetapestry.dev'], drive: flow({ url: 'https://app.usetapestry.dev/' }) },
   reddit: { senders: ['reddit.com', 'redditmail.com'], drive: flow({ url: 'https://www.reddit.com/login/' }) },
+  // WorkOS-backed log-in (codes come from WorkOS's shared sender domain).
+  workos: { senders: ['workos-mail.com'], drive: flow({ url: 'https://fellowship.sites.openaifoundation.org/login', submit: /^continue$/i }) },
   openai: {
     senders: ['openai.com', 'chatgpt.com'],
     drive: async (page) => {
@@ -156,6 +158,8 @@ function patchSource(token, senders) {
       console.log('code offered after', offeredAfter, 's on', s.url);
       state = 'offered';
       const offered = await page.$$eval('#gmail-auth-autofill-suggestion .auth-code-button', bs => bs.map(b => b.dataset.code)).catch(() => []);
+      // The sender line and any warning shown with the offer (no code).
+      console.log('suggestion text:', await page.$$eval('#gmail-auth-autofill-suggestion .auth-suggestion-info, #gmail-auth-autofill-suggestion .auth-suggestion-warning', els => els.map(e => e.innerText.replace(/\s+/g, ' ').trim()).join(' | ')).catch(() => ''));
       if (process.env.FILL) {
         // Hold every request from the page first (never sent), so an
         // auto-submitting widget cannot sign in; then click the suggestion and

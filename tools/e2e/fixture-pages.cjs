@@ -135,7 +135,10 @@ function stubSource(messages) {
   const extId = sw.url().split('/')[2];
   let current = [];
   const setMail = async (names) => {
-    current = names.map(n => FIXTURES[n]());
+    // A name, or { name, agoMs } to set how long ago the email arrived.
+    // (Gmail message IDs never change their date, and the extension caches by ID,
+    // so a test that reuses a fixture with another date gives it a new id.)
+    current = names.map(n => typeof n === 'string' ? FIXTURES[n]() : { ...FIXTURES[n.name](), ...(n.id ? { id: n.id, threadId: n.id } : {}), internalDate: String(Date.now() - n.agoMs) });
     await sw.evaluate(stubSource(current));
   };
   await setMail([]);
@@ -169,7 +172,7 @@ function stubSource(messages) {
     await p.goto('https://auth.openai.com/email-verification');
     await p.waitForSelector('#gmail-auth-autofill-loading', { timeout: 10000 });
     await p.waitForTimeout(3000);
-    assert.equal(await p.$(SUGGESTION), null);
+    assert.equal(!!(await p.$(SUGGESTION)), false, "a suggestion was shown");
     await setMail([...background, 'openai']);
     await p.waitForSelector(SUGGESTION, { timeout: 10000 });
     await p.click(`${SUGGESTION} .auth-code-button`);
@@ -257,7 +260,7 @@ function stubSource(messages) {
     await p.goto('https://trytapestry.dev/login');
     await p.waitForSelector('#gmail-auth-autofill-loading', { timeout: 10000 });
     await p.waitForTimeout(4000);
-    assert.equal(await p.$(SUGGESTION), null);
+    assert.equal(!!(await p.$(SUGGESTION)), false, "a suggestion was shown");
     const d = await diagFor('trytapestry.dev');
     assert.ok(d.messages.some(m => /does not name this site's exact name/.test(m.matched)));
     await p.close();
@@ -269,7 +272,7 @@ function stubSource(messages) {
     await p.goto('https://tapestry-login.com/login');
     await p.waitForSelector('#gmail-auth-autofill-loading', { timeout: 10000 });
     await p.waitForTimeout(4000);
-    assert.equal(await p.$(SUGGESTION), null);
+    assert.equal(!!(await p.$(SUGGESTION)), false, "a suggestion was shown");
     assert.equal((await diagFor('tapestry-login.com')).result, 'no-matching-sender');
     await p.close();
   });
@@ -280,10 +283,10 @@ function stubSource(messages) {
     await p.goto('https://openai-login.example/verify');
     await p.waitForSelector('#gmail-auth-autofill-loading', { timeout: 10000 });
     await p.waitForTimeout(5000);
-    assert.equal(await p.$(SUGGESTION), null);
+    assert.equal(!!(await p.$(SUGGESTION)), false, "a suggestion was shown");
     const d = await diagFor('openai-login.example');
     assert.equal(d.result, 'no-matching-sender');
-    assert.ok(d.messages.some(m => m.sender === 'openai.com' && m.matched === 'no'));
+    assert.ok(d.messages.some(m => m.sender === 'openai.com' && m.matched === 'blocked: openai.com is another site'));
     await p.close();
   });
 
@@ -420,6 +423,52 @@ function stubSource(messages) {
     assert.equal('recentFills' in await sw.evaluate(() => chrome.storage.local.get(null)), false);
     await popup.close();
     await sw.evaluate(() => chrome.storage.local.set({ authCached: true }));
+  });
+
+  // --- Senders not tied to the page (field mode) ----------------------------
+  await run('a fresh code from a shared sender is offered with the sender and a warning', async () => {
+    await setMail(background);
+    const p = await ctx.newPage();
+    await p.goto('https://login.acme-example.com/verify');
+    await p.waitForSelector('#gmail-auth-autofill-loading', { timeout: 10000 });
+    await setMail([...background, { name: 'hostedShared', agoMs: 2000 }]);
+    await p.waitForSelector(SUGGESTION, { timeout: 10000 });
+    const text = (await p.textContent(SUGGESTION)).replace(/\s+/g, ' ');
+    assert.match(text, /730418/);
+    assert.match(text, /From Northwind Fellows · workos-mail\.com/);
+    assert.match(text, /Not sent by acme-example\.com\. Use it only if you asked this sender for a code\./);
+    assert.equal(await p.inputValue('#otp'), '', 'nothing filled before a click');
+    await p.screenshot({ path: path.join(os.tmpdir(), 'fromgmail-unmatched.png') });
+    // The site's own code arrives: it replaces the unmatched offer, without the warning.
+    await setMail([...background, { name: 'hostedShared', agoMs: 4000 }, { name: 'htmlOnly', agoMs: 0 }]);
+    await p.waitForFunction(() => /582916/.test(document.getElementById('gmail-auth-autofill-suggestion')?.textContent || ''), null, { timeout: 10000 });
+    assert.equal(/Not sent by/.test(await p.textContent(SUGGESTION)), false);
+    await p.click(`${SUGGESTION} .auth-code-button`);
+    assert.equal(await p.inputValue('#otp'), '582916');
+    await p.close();
+  });
+
+  await run('an unmatched code that arrived before the code field appeared is not offered', async () => {
+    await setMail([{ name: 'hostedShared', agoMs: 90000, id: 'hosted-early' }]);
+    await new Promise(r => setTimeout(r, 2500)); // let the background's 2 s message-list cache expire
+    const p = await ctx.newPage();
+    await p.goto('https://openai-login.example/verify');
+    await p.waitForTimeout(4000);
+    const d = await diagFor('openai-login.example');
+    assert.equal(!!(await p.$(SUGGESTION)), false, "a suggestion was shown");
+    assert.equal(d.messages[0].matched, 'no: arrived before the code field appeared');
+    await p.close();
+  });
+
+  await run('a well-known site\'s code is never offered on another site, even when fresh', async () => {
+    await setMail([]);
+    const p = await ctx.newPage();
+    await p.goto('https://openai-login.example/verify');
+    await p.waitForSelector('#gmail-auth-autofill-loading', { timeout: 10000 });
+    await setMail([{ name: 'openai', agoMs: 1000 }]);
+    await p.waitForTimeout(4000);
+    assert.equal(!!(await p.$(SUGGESTION)), false, "a suggestion was shown");
+    await p.close();
   });
 
   // Gmail calls made by all of the above (request counts only).
