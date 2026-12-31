@@ -246,8 +246,9 @@ const AUTH_PROVIDERS = {
   'privy.io': 'privy',
   'stytch.com': 'stytch',
   'clerk.com': 'clerk', 'clerk.dev': 'clerk', 'clerk.accounts.dev': 'clerk',
-  'auth0.com': 'auth0',
-  'workos.com': 'workos',
+  'auth0.com': 'auth0', 'auth0user.net': 'auth0',
+  'workos.com': 'workos', 'workos-mail.com': 'workos',
+  'descope.com': 'descope',
   'magic.link': 'magic',
   'supabase.co': 'supabase', 'supabase.io': 'supabase',
   'firebaseapp.com': 'firebase',
@@ -271,6 +272,34 @@ function authProviderOf(domain) {
 
 function isMailTransport(domain) {
   return !!domain && MAIL_TRANSPORTS.some(d => endsWithDomain(domain, d));
+}
+
+// Senders that are clearly one identifiable site: the companies in
+// DOMAIN_GROUPS plus these. On a page that is not that site (or its company),
+// their codes are never offered, even with a code field on screen: a page on
+// one domain asking for a code that a well-known site emailed from its own
+// domain is the classic phishing pattern.
+const PROTECTED_SENDERS = [
+  'stripe.com', 'coinbase.com', 'binance.com', 'kraken.com', 'gemini.com', 'robinhood.com',
+  'chase.com', 'bankofamerica.com', 'wellsfargo.com', 'capitalone.com', 'americanexpress.com', 'citi.com',
+  'revolut.com', 'wise.com', 'venmo.com', 'cash.app', 'squareup.com', 'monzo.com',
+  '1password.com', 'bitwarden.com', 'lastpass.com', 'okta.com', 'proton.me', 'protonmail.com',
+  'yahoo.com', 'aol.com', 'zoho.com', 'linkedin.com', 'slack.com', 'salesforce.com', 'gitlab.com',
+  'reddit.com', 'tiktok.com', 'snapchat.com', 'twitch.tv', 'telegram.org', 'whatsapp.com',
+  'netflix.com', 'spotify.com', 'uber.com', 'airbnb.com', 'booking.com', 'ebay.com',
+  'cloudflare.com', 'vercel.com', 'heroku.com', 'digitalocean.com', 'substack.com',
+];
+const PROTECTED_SENDER_SET = new Set(PROTECTED_SENDERS.map(getBaseDomain));
+
+// Why a fresh code from this sender must not be offered on this page even
+// though nothing ties them together, or null. Decided from the From header.
+function blockReason(emailDomain, currentDomain) {
+  if (isUserContentHost(currentDomain)) return 'blocked: page hosts user content';
+  const senderBase = getBaseDomain(emailDomain);
+  if (!senderBase) return 'blocked: no sender domain';
+  if (PERSONAL_MAIL_DOMAINS.has(senderBase)) return 'blocked: personal mailbox';
+  if (DOMAIN_GROUP_INDEX.has(senderBase) || PROTECTED_SENDER_SET.has(senderBase)) return `blocked: ${senderBase} is another site`;
+  return null;
 }
 
 // Returns the reason the sender matches the site, or null.
@@ -570,9 +599,18 @@ function recordPageFill(host, now = Date.now()) {
 //   expectedLength   number of characters the field takes, when known
 //   expectedCharset  'digits' when the field only accepts digits
 //   pageProviders    sign-in provider ids whose code the page loads
+const windowStartFor = (afterTimestamp, now = Date.now()) => Math.max(afterTimestamp || 0, now - LOOKBACK_MS);
+
 async function findCodesForDomain(currentDomain, afterTimestamp = 0, options = {}) {
   if (typeof options === 'number') options = { expectedLength: options };
   const { expectedLength = 0, expectedCharset = null } = options;
+  // 'field': the content script found an email-code field on the page. Fresh
+  // codes are then offered unless a block rule applies (ranked: matching
+  // sender first). Otherwise (the popup) only senders tied to the site count.
+  const openMode = options.mode === 'field';
+  // Unmatched codes must have arrived no earlier than this (the content script
+  // sends the time the code field appeared, minus a minute).
+  const unmatchedAfter = Math.max(windowStartFor(afterTimestamp), Number(options.unmatchedAfter) || 0);
   const pageProviders = (options.pageProviders || []).filter(p => Object.values(AUTH_PROVIDERS).includes(p));
   const now = Date.now();
   const windowStart = Math.max(afterTimestamp || 0, now - LOOKBACK_MS);
@@ -583,6 +621,7 @@ async function findCodesForDomain(currentDomain, afterTimestamp = 0, options = {
     expectedLength: expectedLength || null,
     expectedCharset: expectedCharset || 'any',
     pageProviders,
+    mode: openMode ? 'field' : 'site',
     stage: 'start',
     messagesListed: 0,
     messagesInWindow: 0,
@@ -612,28 +651,36 @@ async function findCodesForDomain(currentDomain, afterTimestamp = 0, options = {
         };
         diag.messages.push(entry);
         const context = { senderName: meta.senderName, pageProviders };
-        if (!senderMayMatch(meta.senderDomain, currentDomain, context)) {
-          entry.matched = providerMismatch(meta.senderDomain, context) || 'no';
+        const mayMatch = senderMayMatch(meta.senderDomain, currentDomain, context);
+        const blocked = mayMatch ? null : (blockReason(meta.senderDomain, currentDomain)
+          || (openMode && meta.timestamp < unmatchedAfter ? 'no: arrived before the code field appeared' : null));
+        if (!mayMatch && (!openMode || blocked)) {
+          entry.matched = blocked || providerMismatch(meta.senderDomain, context) || 'no';
           continue;
         }
 
         const { subject, texts } = await getFullText(token, meta);
-        const reason = matchReason(meta.senderDomain, currentDomain, subject, `${texts.plain}\n${texts.html}`, context);
-        const code = reason ? extractCodeFromTexts(subject, texts, expectedLength, expectedCharset) : null;
-        entry.matched = reason || providerMismatch(meta.senderDomain, context) || 'no';
+        const reason = mayMatch ? matchReason(meta.senderDomain, currentDomain, subject, `${texts.plain}\n${texts.html}`, context) : null;
+        // A sender that might have matched but did not: offer it unmatched
+        // only in field mode and only if no block rule applies.
+        const offerUnmatched = !reason && openMode && meta.timestamp >= unmatchedAfter && !blockReason(meta.senderDomain, currentDomain);
+        const code = (reason || offerUnmatched) ? extractCodeFromTexts(subject, texts, expectedLength, expectedCharset) : null;
+        entry.matched = reason || (offerUnmatched ? 'unmatched: offered with sender shown' : (providerMismatch(meta.senderDomain, context) || 'no'));
         entry.codeLength = code ? code.length : 0;
         if (code) {
-          found.push({ codes: [code], senderDomain: meta.senderDomain, senderName: meta.senderName.slice(0, 60), subject, timestamp: meta.timestamp });
+          found.push({ codes: [code], senderDomain: meta.senderDomain, senderName: meta.senderName.slice(0, 60), subject, timestamp: meta.timestamp, matched: !!reason, site: getBaseDomain(currentDomain) || currentDomain });
         }
       }
       return found;
     });
 
-    results.sort((a, b) => b.timestamp - a.timestamp);
+    // A sender tied to the site wins; otherwise the newest code.
+    results.sort((a, b) => (b.matched - a.matched) || (b.timestamp - a.timestamp));
     diag.stage = 'done';
     diag.result = results.length ? 'code-found'
       : diag.messagesInWindow === 0 ? 'no-recent-mail'
-      : diag.messages.some(m => !m.matched.startsWith('no')) ? 'matched-but-no-code'
+      : diag.messages.some(m => m.matched.startsWith('unmatched')) ? 'no-code-in-fresh-mail'
+      : diag.messages.some(m => !m.matched.startsWith('no') && !m.matched.startsWith('blocked')) ? 'matched-but-no-code'
       : 'no-matching-sender';
     log('lookup', diag);
     return results;
@@ -655,7 +702,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     findCodesForDomain(request.domain, request.afterTimestamp, {
       expectedLength: request.expectedLength,
       expectedCharset: request.expectedCharset,
-      pageProviders: request.pageProviders
+      pageProviders: request.pageProviders,
+      mode: request.mode === 'field' ? 'field' : 'site',
+      unmatchedAfter: request.unmatchedAfter
     }).then(sendResponse);
     return true; // Keep channel open for async response
   }

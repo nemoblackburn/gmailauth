@@ -142,4 +142,27 @@ export const FIXTURES = {
     subject: 'Tu código de verificación',
     plain: 'Tu código de verificación es: 284615 — válido durante 10 minutos.',
   }),
+
+  // Hosted sign-in service sending for a customer whose name is not the site's
+  // domain label (WorkOS-style: shared sender domain, "on behalf of").
+  hostedShared: () => message({
+    id: 'hosted1', from: 'Northwind Fellows <access@workos-mail.com>',
+    subject: 'Sign up for Northwind Fellows',
+    plain: 'Sign up for Northwind Fellows\n\nYou requested to sign up for Northwind Fellows. Your one-time code is:\n\n730418\n\nThis code expires in 10 minutes.\nEmail sent by WorkOS on behalf of Northwind Fellows.',
+  }),
+
+  // A small site emailing from its own domain, which is not the page's domain
+  // and is on no list.
+  ownDomainOther: () => message({
+    id: 'own1', from: 'Kestrel <hello@kestrel-mail.test>',
+    subject: 'Your Kestrel code', minutesAgo: 2,
+    plain: 'Your Kestrel verification code is 518230.',
+  }),
+
+  // An old code (outside the 5-minute window) from a hosted sign-in service.
+  hostedOld: () => message({
+    id: 'hosted2', from: 'Northwind Fellows <access@workos-mail.com>', minutesAgo: 12,
+    subject: 'Sign up for Northwind Fellows',
+    plain: 'Your one-time code is:\n\n402917\n',
+  }),
 };

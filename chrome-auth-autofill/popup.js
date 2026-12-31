@@ -298,6 +298,7 @@ const DIAG_HINTS = {
   'no-recent-mail': 'No email has arrived in the last 5 minutes. Request a new code on the site, then open this again.',
   'no-matching-sender': "Emails arrived, but none is from this site's domain. If the code email is listed below under another domain, fromGmail doesn't know that domain belongs to this site. For sign-in services such as Dynamic, the email must name this site's exact name; that rule protects you from look-alike sites. Copy the details and report it.",
   'matched-but-no-code': 'An email from this site arrived, but no code could be found in it. Copy the details and report it.',
+  'no-code-in-fresh-mail': 'Emails arrived in the last 5 minutes, but no code could be found in them. Copy the details and report it.',
   'code-found': 'A code was found. If it did not appear under the field, click into the code field once.',
   'skipped-sms': "Skipped: this page says the code was sent by text message, so fromGmail didn't look in Gmail and showed nothing. If the code was actually emailed, copy the details and report it.",
   'skipped-authenticator': "Skipped: this page says the code comes from an authenticator app, so fromGmail didn't look in Gmail and showed nothing. If the code was actually emailed, copy the details and report it.",
